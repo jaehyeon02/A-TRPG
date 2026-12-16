@@ -17,7 +17,9 @@ SCENARIO_PATH = DATA_DIR / "scenario.json"
 MONSTERS_PATH = DATA_DIR / "monsters.json"
 ITEMS_PATH = DATA_DIR / "items.json"
 CLASSES_PATH = DATA_DIR / "classes.json"
-SYSTEM_PROMPT_PATH = PROMPT_DIR / "system_prompt.txt"
+SYSTEM_PROMPT_PATH = PROMPT_DIR / "system_prompt.txt"      # gm_agent용
+CLASSIFY_PROMPT_PATH = PROMPT_DIR / "classify_prompt.txt"  # classify_intent용
+NARRATE_PROMPT_PATH = PROMPT_DIR / "narrate_prompt.txt"    # narrate용
 DB_PATH = BASE_DIR / "game.db"
 
 # ── 게임 규칙 상수 ─────────────────────────────────────
@@ -31,7 +33,9 @@ MAX_DC = 30                  # 판정 난이도 최대값
 # ── LLM 설정 (Gemini) ─────────────────────────────────
 DEFAULT_MODEL = "gemini-3.8-flash"
 LLM_MODEL = os.getenv("LLM_MODEL", "").strip() or DEFAULT_MODEL
-LLM_TEMPERATURE = float(os.getenv("LLM_TEMPERATURE", "0.7"))
+LLM_TIMEOUT = int(os.getenv("LLM_TIMEOUT", "60"))          # 호출 1회 최대 대기 시간(초)
+LLM_MAX_RETRIES = int(os.getenv("LLM_MAX_RETRIES", "2"))   # 503 등 일시 오류 시 재시도 횟수
+# Gemini 3 계열은 temperature를 무시하므로 설정하지 않음
 
 
 def get_llm():
@@ -40,7 +44,7 @@ def get_llm():
         raise ValueError(".env에 GOOGLE_API_KEY 값이 없습니다. .env.example을 참고하세요.")
 
     from langchain_google_genai import ChatGoogleGenerativeAI
-    return ChatGoogleGenerativeAI(model=LLM_MODEL, temperature=LLM_TEMPERATURE)
+    return ChatGoogleGenerativeAI(model=LLM_MODEL, timeout=LLM_TIMEOUT, max_retries=LLM_MAX_RETRIES)
 
 
 def get_text(message) -> str:
