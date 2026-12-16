@@ -20,6 +20,7 @@ CLASSES_PATH = DATA_DIR / "classes.json"
 SYSTEM_PROMPT_PATH = PROMPT_DIR / "system_prompt.txt"      # gm_agent용
 CLASSIFY_PROMPT_PATH = PROMPT_DIR / "classify_prompt.txt"  # classify_intent용
 NARRATE_PROMPT_PATH = PROMPT_DIR / "narrate_prompt.txt"    # narrate용
+INTENT_KEYWORDS_PATH = DATA_DIR / "intent_keywords.json"  # 의도 분류 키워드 규칙
 DB_PATH = BASE_DIR / "game.db"
 
 # ── 게임 규칙 상수 ─────────────────────────────────────
@@ -33,8 +34,8 @@ MAX_DC = 30                  # 판정 난이도 최대값
 # ── LLM 설정 (Gemini) ─────────────────────────────────
 DEFAULT_MODEL = "gemini-3.8-flash"
 LLM_MODEL = os.getenv("LLM_MODEL", "").strip() or DEFAULT_MODEL
-LLM_TIMEOUT = int(os.getenv("LLM_TIMEOUT", "60"))          # 호출 1회 최대 대기 시간(초)
-LLM_MAX_RETRIES = int(os.getenv("LLM_MAX_RETRIES", "2"))   # 503 등 일시 오류 시 재시도 횟수
+LLM_TIMEOUT = int(os.getenv("LLM_TIMEOUT", "30"))          # 호출 1회 최대 대기 시간(초)
+LLM_MAX_RETRIES = int(os.getenv("LLM_MAX_RETRIES", "1"))   # 네트워크 오류 등 재시도 횟수 (429/503/504는 재시도 안 함)
 # Gemini 3 계열은 temperature를 무시하므로 설정하지 않음
 
 
@@ -44,7 +45,8 @@ def get_llm():
         raise ValueError(".env에 GOOGLE_API_KEY 값이 없습니다. .env.example을 참고하세요.")
 
     from langchain_google_genai import ChatGoogleGenerativeAI
-    return ChatGoogleGenerativeAI(model=LLM_MODEL, timeout=LLM_TIMEOUT, max_retries=LLM_MAX_RETRIES)
+    # 재시도는 agent.call_llm()이 오류 종류를 보고 직접 하므로 라이브러리 자동 재시도는 끈다
+    return ChatGoogleGenerativeAI(model=LLM_MODEL, timeout=LLM_TIMEOUT, max_retries=0)
 
 
 def get_text(message) -> str:

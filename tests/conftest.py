@@ -21,3 +21,11 @@ def fix_rolls(monkeypatch):
         queue = list(values)
         monkeypatch.setattr(tools.random, "randint", lambda a, b: queue.pop(0))
     return _fix
+
+
+@pytest.fixture(autouse=True)
+def block_real_llm(monkeypatch):
+    """모든 테스트에서 실제 Gemini 호출을 막는다 (가짜 LLM만 사용, 무료 사용량 보호)."""
+    def _blocked():
+        raise RuntimeError("테스트에서는 실제 LLM을 부를 수 없습니다. 가짜 LLM을 넘기세요.")
+    monkeypatch.setattr(config, "get_llm", _blocked)

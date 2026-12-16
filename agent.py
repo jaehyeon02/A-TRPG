@@ -15,7 +15,7 @@
 """
 
 import json
-from typing import Annotated, TypedDict
+from typing import Annotated, Callable, TypedDict
 
 from langchain_core.messages import (
     AIMessage,
@@ -33,9 +33,13 @@ import db
 from tools import ALL_TOOLS
 
 INTENTS = ["이동", "조사", "전투", "아이템", "대화", "잘못된 입력"]
+INVALID = "잘못된 입력"
 TERMINAL_PHASES = {"game_over", "victory"}
 HISTORY_LIMIT = 20  # LLM에 보낼 최근 메시지 수 (너무 길어지지 않게)
 TOOLS_BY_NAME = {t.name: t for t in ALL_TOOLS}
+
+QUOTA_MESSAGE = "사용량 한도 초과, 잠시 후 다시 시도하세요."
+BUSY_MESSAGE = "Gemini 서버가 바쁩니다. 잠시 후 다시 입력하세요."
 
 
 class GameState(TypedDict):
@@ -48,6 +52,34 @@ class GameState(TypedDict):
     intent: str            # 이번 턴의 의도 분류 결과
     tool_rounds: int       # 이번 턴에 gm_agent → tool_node를 몇 번 돌았는지
     events: list[str]      # check_state가 발견한 게임 이벤트 (서술에 반영)
+    llm_calls: int         # 이번 턴에 LLM을 호출한 횟수
+
+
+# ── LLM 호출 (오류 종류별 처리) ───────────────────────
+
+
+class LLMError(Exception):
+    """사용자에게 그대로 보여줄 수 있는 LLM 호출 실패."""
+
+
+def call_llm(model, messages: list) -> AIMessage:
+    """LLM을 호출한다. 429는 재시도 없이 '사용량 초과', 503/504·시간 초과는 '서버 바쁨'으로 바로 알린다.
+
+    그 밖의 오류(네트워크 끊김 등)만 config.LLM_MAX_RETRIES번까지 다시 시도한다.
+    """
+    attempt = 0
+    while True:
+        try:
+            return model.invoke(messages)
+        except Exception as e:
+            text = f"{type(e).__name__} {e}".upper()
+            if "429" in text or "RESOURCE_EXHAUSTED" in text:
+                raise LLMError(QUOTA_MESSAGE) from e
+            if any(k in text for k in ["503", "504", "UNAVAILABLE", "DEADLINE", "TIMEOUT", "TIMED OUT"]):
+                raise LLMError(BUSY_MESSAGE) from e
+            attempt += 1
+            if attempt > config.LLM_MAX_RETRIES:
+                raise LLMError(f"LLM 호출 실패: {str(e)[:200]}") from e
 
 
 # ── 도우미 함수 ───────────────────────────────────────
@@ -94,6 +126,17 @@ def boss_room_id() -> str | None:
     return None
 
 
+def classify_by_rule(text: str) -> str | None:
+    """키워드 규칙으로 의도를 분류한다. 치트 키워드는 바로 '잘못된 입력', 의도가 0개나 2개 이상이면 None(애매함)."""
+    rules = db.load_json(config.INTENT_KEYWORDS_PATH)
+    lowered = text.lower()
+    if any(k in lowered for k in rules[INVALID]):
+        return INVALID
+    matched = [intent for intent, words in rules.items()
+               if intent != INVALID and any(k in lowered for k in words)]
+    return matched[0] if len(matched) == 1 else None
+
+
 # ── 상태 판정 (LLM 없이 순수 Python, 테스트하기 쉬움) ──
 
 
@@ -113,9 +156,9 @@ def evaluate_state() -> dict:
     if char["hp"] <= 0:
         phase = "game_over"
         events.append("플레이어의 HP가 0이 되어 쓰러졌다. 게임 오버.")
-    elif boss_room and (boss is None or not boss["alive"]):
+    elif boss and not boss["alive"]:
         phase = "victory"
-        events.append("광산의 보스가 사라졌다. 플레이어의 승리!")
+        events.append(f"{boss['name']}을(를) 쓰러뜨렸다. 플레이어의 승리!")
     elif monster_alive:
         if phase != "combat":
             phase, turn = "combat", 0
@@ -127,9 +170,9 @@ def evaluate_state() -> dict:
                 db.remove_monster(room_id)
                 phase, turn = "exploration", 0
                 events.append(f"전투가 {config.MAX_COMBAT_TURNS}턴을 넘겨 {monster['name']}이(가) 어둠 속으로 도망쳤다.")
-                if room_id == boss_room:
-                    phase = "victory"
-                    events.append("보스가 광산을 버리고 달아났다. 플레이어의 승리!")
+                if monster["is_boss"]:
+                    phase = "game_over"
+                    events.append("보스가 도망쳤다. 미션 실패.")
     elif phase == "combat":
         phase, turn = "exploration", 0
         if monster and not monster["alive"]:
@@ -142,41 +185,88 @@ def evaluate_state() -> dict:
 # ── 노드 ──────────────────────────────────────────────
 
 
-def make_nodes(llm):
-    """LLM을 받아 그래프 노드 함수들을 만든다 (테스트에서 가짜 LLM을 넣을 수 있게)."""
+def make_nodes(llm, progress: Callable[[str], None]):
+    """LLM과 진행 표시 함수를 받아 그래프 노드 함수들을 만든다 (테스트에서 가짜 LLM을 넣을 수 있게)."""
     llm_with_tools = llm.bind_tools(ALL_TOOLS)
 
     def classify_intent(state: GameState) -> dict:
-        """플레이어 입력을 6가지 의도 중 하나로 분류한다."""
+        """플레이어 입력을 키워드 규칙으로 먼저 분류하고, 애매할 때만 LLM을 쓴다."""
+        progress("🔎 의도 분류 중...")
         user_text = last_human_text(state)
-        response = llm.invoke([
-            SystemMessage(content=read_prompt(config.CLASSIFY_PROMPT_PATH)),
-            HumanMessage(content=user_text),
-        ])
-        answer = config.get_text(response)
-        # "잘못된 입력"을 먼저 검사해야 "입력" 같은 부분 일치에 속지 않음
-        intent = next((i for i in reversed(INTENTS) if i in answer), "조사")
-        log = {"type": "intent", "input": user_text, "intent": intent}
-        return {"intent": intent, "tool_logs": state["tool_logs"] + [log]}
+        intent = classify_by_rule(user_text)
+        method, calls = "키워드", state["llm_calls"]
+
+        if intent is None:
+            progress("🔎 키워드로 판단이 애매해 LLM에게 분류를 요청합니다...")
+            response = call_llm(llm, [
+                SystemMessage(content=read_prompt(config.CLASSIFY_PROMPT_PATH)),
+                HumanMessage(content=user_text),
+            ])
+            answer = config.get_text(response)
+            # "잘못된 입력"을 먼저 검사해야 "입력" 같은 부분 일치에 속지 않음
+            intent = next((i for i in reversed(INTENTS) if i in answer), "조사")
+            method, calls = "LLM", calls + 1
+
+        progress(f"   → {intent} ({method})")
+        log = {"type": "intent", "input": user_text, "intent": intent, "method": method}
+        return {"intent": intent, "tool_logs": state["tool_logs"] + [log], "llm_calls": calls}
 
     def gm_agent(state: GameState) -> dict:
         """시스템 프롬프트 + 상황 + 대화 기록으로 LLM을 호출한다. Tool 호출 여부는 LLM이 정한다."""
+        progress("🧙 GM 판단 중...")
         system = read_prompt(config.SYSTEM_PROMPT_PATH) + "\n\n" + status_text(state)
         messages = [SystemMessage(content=system)] + recent_messages(state["messages"])
         # Tool 반복 한도에 도달하면 Tool 없는 LLM으로 마무리하게 함
         model = llm_with_tools if state["tool_rounds"] < config.MAX_TOOL_CALLS_PER_TURN else llm
-        return {"messages": [model.invoke(messages)]}
+        response = call_llm(model, messages)
+        return {"messages": [response], "llm_calls": state["llm_calls"] + 1}
+
+    def tool_node(state: GameState) -> dict:
+        """마지막 AI 메시지의 Tool 호출을 실행하고, 결과 메시지와 로그를 남긴다."""
+        last = state["messages"][-1]
+        round_no = state["tool_rounds"] + 1
+        tool_messages, logs = [], []
+
+        for call in last.tool_calls:
+            progress(f"🛠️ Tool 실행: {call['name']}({json.dumps(call['args'], ensure_ascii=False)})")
+            tool = TOOLS_BY_NAME.get(call["name"])
+            if tool is None:
+                result = {"success": False, "error": f"없는 Tool입니다: {call['name']}"}
+            else:
+                result = tool.invoke(call["args"])
+            tool_messages.append(ToolMessage(
+                content=json.dumps(result, ensure_ascii=False),
+                tool_call_id=call["id"],
+                name=call["name"],
+            ))
+            logs.append({"type": "tool", "round": round_no, "tool": call["name"],
+                         "args": call["args"], "result": result})
+
+        return {"messages": tool_messages, "tool_logs": state["tool_logs"] + logs, "tool_rounds": round_no}
+
+    def check_state(state: GameState) -> dict:
+        """HP, 몬스터 생존, 전투 턴 수를 보고 phase를 갱신한다."""
+        progress("📊 게임 상태 확인 중...")
+        return evaluate_state()
 
     def narrate(state: GameState) -> dict:
         """이번 턴 기록을 바탕으로 최종 GM 서술을 만든다."""
-        return {"messages": narration_messages(state, llm)}
+        progress("📜 서술 중...")
+        return {"messages": narration_messages(state, llm), "llm_calls": state["llm_calls"] + 1}
 
     def game_end(state: GameState) -> dict:
-        """게임 오버 / 승리 마무리 서술을 만든다."""
-        banner = "💀 게임 오버" if state["phase"] == "game_over" else "🏆 승리! 버려진 광산을 정복했습니다."
-        return {"messages": narration_messages(state, llm, suffix=f"\n\n**{banner}**")}
+        """게임 오버 / 미션 실패 / 승리 마무리 서술을 만든다."""
+        progress("📜 엔딩 서술 중...")
+        if state["phase"] == "victory":
+            banner = "🏆 승리! 버려진 광산을 정복했습니다."
+        elif db.get_character()["hp"] > 0:
+            banner = "🏃 미션 실패: 보스가 도망쳤습니다."
+        else:
+            banner = "💀 게임 오버"
+        return {"messages": narration_messages(state, llm, suffix=f"\n\n**{banner}**"),
+                "llm_calls": state["llm_calls"] + 1}
 
-    return classify_intent, gm_agent, narrate, game_end
+    return classify_intent, gm_agent, tool_node, check_state, narrate, game_end
 
 
 def narration_messages(state: GameState, llm, suffix: str = "") -> list:
@@ -201,7 +291,7 @@ def narration_messages(state: GameState, llm, suffix: str = "") -> list:
         f"GM 요약: {draft or '(없음)'}\n"
         f"게임 이벤트: {' / '.join(state['events']) or '(없음)'}"
     )
-    response = llm.invoke([
+    response = call_llm(llm, [
         SystemMessage(content=read_prompt(config.NARRATE_PROMPT_PATH)),
         HumanMessage(content=f"[이번 턴 기록]\n{record}"),
     ])
@@ -209,40 +299,12 @@ def narration_messages(state: GameState, llm, suffix: str = "") -> list:
     return updates
 
 
-def tool_node(state: GameState) -> dict:
-    """마지막 AI 메시지의 Tool 호출을 실행하고, 결과 메시지와 로그를 남긴다."""
-    last = state["messages"][-1]
-    round_no = state["tool_rounds"] + 1
-    tool_messages, logs = [], []
-
-    for call in last.tool_calls:
-        tool = TOOLS_BY_NAME.get(call["name"])
-        if tool is None:
-            result = {"success": False, "error": f"없는 Tool입니다: {call['name']}"}
-        else:
-            result = tool.invoke(call["args"])
-        tool_messages.append(ToolMessage(
-            content=json.dumps(result, ensure_ascii=False),
-            tool_call_id=call["id"],
-            name=call["name"],
-        ))
-        logs.append({"type": "tool", "round": round_no, "tool": call["name"],
-                     "args": call["args"], "result": result})
-
-    return {"messages": tool_messages, "tool_logs": state["tool_logs"] + logs, "tool_rounds": round_no}
-
-
-def check_state(state: GameState) -> dict:
-    """HP, 몬스터 생존, 전투 턴 수를 보고 phase를 갱신한다."""
-    return evaluate_state()
-
-
 # ── 분기 함수 (조건부 Edge) ───────────────────────────
 
 
 def route_after_classify(state: GameState) -> str:
     """잘못된 입력이면 Tool 없이 바로 서술(거절)로 간다."""
-    return "narrate" if state["intent"] == "잘못된 입력" else "gm_agent"
+    return "narrate" if state["intent"] == INVALID else "gm_agent"
 
 
 def route_after_gm(state: GameState) -> str:
@@ -261,11 +323,16 @@ def route_after_check(state: GameState) -> str:
 # ── 그래프 조립 ───────────────────────────────────────
 
 
-def build_graph(llm=None):
-    """노드와 Edge를 연결해 실행 가능한 그래프를 만든다. llm을 안 주면 Gemini 사용."""
+def build_graph(llm=None, progress: Callable[[str], None] | None = None):
+    """노드와 Edge를 연결해 실행 가능한 그래프를 만든다.
+
+    llm을 안 주면 Gemini를 쓰고, progress를 주면 각 단계 시작 때 진행 메시지를 넘긴다.
+    """
     if llm is None:
         llm = config.get_llm()
-    classify_intent, gm_agent, narrate, game_end = make_nodes(llm)
+    if progress is None:
+        progress = lambda message: None  # 진행 표시가 필요 없으면 아무것도 안 함
+    classify_intent, gm_agent, tool_node, check_state, narrate, game_end = make_nodes(llm, progress)
 
     graph = StateGraph(GameState)
     graph.add_node("classify_intent", classify_intent)
@@ -304,11 +371,19 @@ def start_game(name: str, class_id: str) -> GameState:
         "intent": "",
         "tool_rounds": 0,
         "events": [],
+        "llm_calls": 0,
     }
 
 
+def sync_from_db(state: GameState) -> GameState:
+    """턴 도중 실패했을 때, Tool이 이미 바꾼 DB 값(위치, phase, 전투 턴)에 state를 맞춘다."""
+    game = db.get_game_state()
+    return {**state, "current_room": db.get_character()["current_room"],
+            "phase": game["phase"], "combat_turn": game["combat_turn"]}
+
+
 def run_turn(graph, state: GameState, user_input: str) -> GameState:
-    """플레이어 입력 한 번을 처리하고 새 상태를 반환한다."""
+    """플레이어 입력 한 번을 처리하고 새 상태를 반환한다. LLM 실패 시 LLMError가 난다."""
     if state["phase"] in TERMINAL_PHASES:
         msg = AIMessage(content="이미 끝난 모험입니다. '새 게임'으로 다시 시작하세요.")
         return {**state, "messages": state["messages"] + [HumanMessage(content=user_input), msg]}
@@ -316,9 +391,10 @@ def run_turn(graph, state: GameState, user_input: str) -> GameState:
     turn_input = {
         **state,
         "messages": state["messages"] + [HumanMessage(content=user_input)],
-        "tool_logs": [],   # 로그는 턴마다 새로
+        "tool_logs": [],   # 로그와 카운터는 턴마다 새로
         "tool_rounds": 0,
         "events": [],
+        "llm_calls": 0,
     }
     return graph.invoke(turn_input)
 
@@ -326,12 +402,46 @@ def run_turn(graph, state: GameState, user_input: str) -> GameState:
 # ── 콘솔 플레이 ───────────────────────────────────────
 
 
+def parse_class_choice(choice: str, classes: dict) -> str | None:
+    """번호(1~3), 직업 ID(warrior), 한국어 이름(전사) 중 무엇으로 입력해도 직업 ID를 찾는다."""
+    choice = choice.strip().lower()
+    ids = list(classes)
+    if choice.isdigit() and 1 <= int(choice) <= len(ids):
+        return ids[int(choice) - 1]
+    for cid, job in classes.items():
+        if choice in (cid, job["name"]):
+            return cid
+    return None
+
+
+def ask_character() -> tuple[str, str]:
+    """콘솔에서 캐릭터 이름과 직업을 입력받는다."""
+    classes = db.load_classes()
+    name = input("캐릭터 이름: ").strip() or "모험가"
+
+    print("\n직업을 고르세요.")
+    for i, job in enumerate(classes.values(), start=1):
+        stats = ", ".join(f"{k} {v:+d}" for k, v in job["stats"].items())
+        print(f"  {i}. {job['name']} (HP {job['max_hp']}, {stats}) - {job['description']}")
+
+    while True:
+        class_id = parse_class_choice(input("번호 또는 이름 입력 (예: 1, 전사): "), classes)
+        if class_id:
+            return name, class_id
+        print("1~3 또는 전사/도적/마법사 중에서 골라 주세요.")
+
+
+def print_progress(message: str) -> None:
+    """진행 상황을 바로 콘솔에 출력한다."""
+    print(message, flush=True)
+
+
 def print_logs(state: GameState) -> None:
     """이번 턴의 의도 분류와 Tool 호출 내역을 콘솔에 출력한다."""
     print("\n" + "─" * 20 + " 🎲 Agent 실행 로그 " + "─" * 20)
     for log in state["tool_logs"]:
         if log["type"] == "intent":
-            print(f"[의도 분류] {log['intent']}")
+            print(f"[의도 분류] {log['intent']} ({log['method']})")
         else:
             args = json.dumps(log["args"], ensure_ascii=False)
             result = json.dumps(log["result"], ensure_ascii=False)
@@ -340,23 +450,17 @@ def print_logs(state: GameState) -> None:
         print("(Tool 호출 없음)")
     for event in state["events"]:
         print(f"[이벤트] {event}")
+    print(f"[LLM 호출] {state['llm_calls']}회")
     print(f"[상태] phase={state['phase']}, 위치={state['current_room']}, 전투 턴={state['combat_turn']}")
     print("─" * 60)
 
 
 def main() -> None:
     """콘솔에서 게임을 플레이한다."""
-    classes = db.load_classes()
-    name = input("캐릭터 이름: ").strip() or "모험가"
-    for cid, job in classes.items():
-        print(f"  {cid}: {job['name']} - {job['description']}")
-    class_id = input(f"직업 선택 ({'/'.join(classes)}): ").strip()
-    if class_id not in classes:
-        class_id = "warrior"
-        print("알 수 없는 직업이라 전사로 시작합니다.")
-
-    graph = build_graph()
+    name, class_id = ask_character()
+    graph = build_graph(progress=print_progress)
     state = start_game(name, class_id)
+    print(f"\n{name} ({db.load_classes()[class_id]['name']})의 모험이 시작됩니다.")
     print("\n" + config.get_text(state["messages"][-1]))
 
     while state["phase"] not in TERMINAL_PHASES:
@@ -367,8 +471,9 @@ def main() -> None:
             continue
         try:
             state = run_turn(graph, state, user_input)
-        except Exception as e:  # LLM 서버 과부하(503), 시간 초과 등
-            print(f"\n⚠️ LLM 호출 실패: {str(e)[:200]}\n잠시 후 같은 행동을 다시 입력해 보세요.")
+        except LLMError as e:
+            print(f"\n⚠️ {e}")
+            state = sync_from_db(state)
             continue
         print_logs(state)
         char = db.get_character()
