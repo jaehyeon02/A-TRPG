@@ -38,9 +38,16 @@ LLM_TIMEOUT = int(os.getenv("LLM_TIMEOUT", "30"))          # 호출 1회 최대 
 LLM_MAX_RETRIES = int(os.getenv("LLM_MAX_RETRIES", "1"))   # 네트워크 오류 등 재시도 횟수 (429/503/504는 재시도 안 함)
 # Gemini 3 계열은 temperature를 무시하므로 설정하지 않음
 
+# true면 Gemini 대신 fake_llm.py의 가짜 LLM 사용 (API 키·사용량 없이 화면 확인용)
+USE_FAKE_LLM = os.getenv("USE_FAKE_LLM", "false").strip().lower() in ("true", "1", "yes")
+
 
 def get_llm():
-    """GOOGLE_API_KEY를 확인하고 Gemini 채팅 모델 객체를 만들어 반환한다."""
+    """GOOGLE_API_KEY를 확인하고 Gemini 채팅 모델 객체를 만들어 반환한다 (가짜 모드면 가짜 LLM)."""
+    if USE_FAKE_LLM:
+        from fake_llm import FakeGameLLM
+        return FakeGameLLM()
+
     if not os.getenv("GOOGLE_API_KEY"):
         raise ValueError(".env에 GOOGLE_API_KEY 값이 없습니다. .env.example을 참고하세요.")
 
