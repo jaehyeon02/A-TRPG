@@ -1,0 +1,38 @@
+{
+  "cave_bat": {
+    "name": "동굴 박쥐 떼",
+    "hp": 6,
+    "ac": 11,
+    "attack_bonus": 2,
+    "damage": "1d4",
+    "description": "천장에서 쏟아져 내리는 날카로운 이빨의 박쥐 떼.",
+    "is_boss": false
+  },
+  "goblin_miner": {
+    "name": "고블린 광부",
+    "hp": 10,
+    "ac": 12,
+    "attack_bonus": 3,
+    "damage": "1d6",
+    "description": "녹슨 곡괭이를 휘두르는 교활한 고블린.",
+    "is_boss": false
+  },
+  "skeleton_soldier": {
+    "name": "해골 병사",
+    "hp": 14,
+    "ac": 13,
+    "attack_bonus": 3,
+    "damage": "1d8",
+    "description": "무너진 갱도에서 일어난, 낡은 갑옷을 걸친 해골.",
+    "is_boss": false
+  },
+  "mine_wraith": {
+    "name": "광산의 망령",
+    "hp": 26,
+    "ac": 14,
+    "attack_bonus": 5,
+    "damage": "2d6",
+    "description": "광산 붕괴로 죽은 감독관의 원한이 뭉친 푸른 망령. 이 광산의 보스.",
+    "is_boss": true
+  }
+}

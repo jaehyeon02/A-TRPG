@@ -2,10 +2,8 @@
 langgraph>=0.2
 langchain-core>=0.3
 
-# LLM 연동 (사용할 제공자 하나만 있어도 동작하지만, 전환이 쉽도록 모두 포함)
-langchain-openai>=0.2
+# LLM 연동 (Gemini)
 langchain-google-genai>=2.0
-langchain-anthropic>=0.3
 
 # 환경 변수 / UI / 테스트
 python-dotenv>=1.0

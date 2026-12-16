@@ -1,0 +1,57 @@
+{
+  "title": "버려진 광산",
+  "intro": "십 년 전 붕괴 사고 이후 버려진 광산. 최근 밤마다 푸른 빛과 비명이 새어 나온다는 소문에 당신은 광산 입구에 섰다.",
+  "start_room": "entrance",
+  "rooms": {
+    "entrance": {
+      "name": "광산 입구",
+      "description": "부서진 나무 기둥과 녹슨 수레 선로가 어둠 속으로 이어진다. 바닥에 누군가 떨어뜨린 횃불이 보인다.",
+      "connections": ["crossroads"],
+      "monster": null,
+      "trap": null,
+      "items": ["torch"],
+      "required_item": null
+    },
+    "crossroads": {
+      "name": "갱도 갈림길",
+      "description": "세 갈래로 갈라지는 넓은 갱도. 천장에서 무언가 파닥이는 소리가 난다.",
+      "connections": ["entrance", "barracks", "collapsed_tunnel"],
+      "monster": "cave_bat",
+      "trap": null,
+      "items": [],
+      "required_item": null
+    },
+    "barracks": {
+      "name": "광부 숙소",
+      "description": "썩은 침상과 뒤집힌 상자가 널린 방. 구석 상자 위에서 무언가 반짝인다.",
+      "connections": ["crossroads"],
+      "monster": "goblin_miner",
+      "trap": null,
+      "items": ["healing_potion", "rusty_key"],
+      "required_item": null
+    },
+    "collapsed_tunnel": {
+      "name": "무너진 갱도",
+      "description": "천장 곳곳이 금 가 있고 돌 부스러기가 계속 떨어진다. 안쪽 끝에 굳게 잠긴 철문이 있다.",
+      "connections": ["crossroads", "deep_chamber"],
+      "monster": "skeleton_soldier",
+      "trap": {
+        "description": "발을 디디자 천장에서 돌덩이가 쏟아진다!",
+        "stat": "DEX",
+        "dc": 12,
+        "damage": "1d6"
+      },
+      "items": ["greater_potion"],
+      "required_item": null
+    },
+    "deep_chamber": {
+      "name": "광산 최심부",
+      "description": "푸른 광석이 벽을 뒤덮은 거대한 동굴. 한가운데서 차가운 망령이 당신을 노려본다.",
+      "connections": ["collapsed_tunnel"],
+      "monster": "mine_wraith",
+      "trap": null,
+      "items": [],
+      "required_item": "rusty_key"
+    }
+  }
+}

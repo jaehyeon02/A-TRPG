@@ -1,0 +1,51 @@
+{
+  "healing_potion": {
+    "name": "치유 물약",
+    "type": "heal",
+    "effect": "2d4+2",
+    "consumable": true,
+    "description": "붉은 액체가 담긴 작은 병. 마시면 상처가 아문다."
+  },
+  "greater_potion": {
+    "name": "고급 치유 물약",
+    "type": "heal",
+    "effect": "4d4+4",
+    "consumable": true,
+    "description": "진하게 빛나는 물약. 깊은 상처도 치료한다."
+  },
+  "fire_flask": {
+    "name": "화염병",
+    "type": "damage",
+    "effect": "2d6",
+    "consumable": true,
+    "description": "던지면 불길이 치솟는 기름병. 현재 방의 몬스터에게 피해를 준다."
+  },
+  "smoke_bomb": {
+    "name": "연막탄",
+    "type": "escape",
+    "effect": "",
+    "consumable": true,
+    "description": "터뜨리면 짙은 연기가 퍼져 전투에서 도망칠 수 있다."
+  },
+  "torch": {
+    "name": "횃불",
+    "type": "utility",
+    "effect": "",
+    "consumable": false,
+    "description": "어두운 갱도를 밝혀 숨겨진 것을 찾기 쉽게 해 준다."
+  },
+  "rope": {
+    "name": "밧줄",
+    "type": "utility",
+    "effect": "",
+    "consumable": false,
+    "description": "튼튼한 밧줄. 무너진 곳을 건너거나 내려갈 때 쓴다."
+  },
+  "rusty_key": {
+    "name": "녹슨 열쇠",
+    "type": "key",
+    "effect": "",
+    "consumable": false,
+    "description": "광산 최심부 철문의 자물쇠에 맞을 것 같은 열쇠."
+  }
+}

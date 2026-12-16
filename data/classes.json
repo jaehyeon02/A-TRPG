@@ -1,0 +1,29 @@
+{
+  "warrior": {
+    "name": "전사",
+    "description": "튼튼한 몸과 강한 힘으로 앞장서는 싸움꾼.",
+    "max_hp": 24,
+    "stats": {"STR": 3, "DEX": 1, "INT": -1},
+    "attack_stat": "STR",
+    "damage": "1d8+3",
+    "starting_items": {"healing_potion": 2, "torch": 1}
+  },
+  "rogue": {
+    "name": "도적",
+    "description": "재빠른 몸놀림으로 함정을 피하고 급소를 노린다.",
+    "max_hp": 18,
+    "stats": {"STR": 0, "DEX": 3, "INT": 1},
+    "attack_stat": "DEX",
+    "damage": "1d6+3",
+    "starting_items": {"healing_potion": 1, "rope": 1, "smoke_bomb": 1}
+  },
+  "mage": {
+    "name": "마법사",
+    "description": "몸은 약하지만 지식과 마법의 화염으로 적을 태운다.",
+    "max_hp": 14,
+    "stats": {"STR": -1, "DEX": 1, "INT": 3},
+    "attack_stat": "INT",
+    "damage": "1d10+1",
+    "starting_items": {"healing_potion": 1, "fire_flask": 2}
+  }
+}
