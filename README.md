@@ -7,15 +7,17 @@
 
 ## 실행 화면
 
-> 📷 캡처를 `docs/screenshots/` 폴더에 저장한 뒤, 아래 주석(`<!-- -->`)을 지우면 이미지가 표시됩니다.
+> 아래 화면은 가짜 LLM 모드(`USE_FAKE_LLM=true`)로 찍었습니다. 이미지를 클릭하면 크게 볼 수 있습니다.
 
-| 시작 화면 | 게임 화면 |
+| 시작 화면 | 게임 화면 (탐험) |
 |---|---|
-| <!-- ![시작 화면](docs/screenshots/start.png) --> 📷 `docs/screenshots/start.png` | <!-- ![게임 화면](docs/screenshots/game.png) --> 📷 `docs/screenshots/game.png` |
+| ![시작 화면](docs/screenshots/start.png) | ![게임 화면](docs/screenshots/game.png) |
+| 캐릭터 이름 입력, 직업 선택(능력치·시작 아이템 미리보기), 가짜 LLM 모드 안내 | 사이드바 캐릭터 시트와 실행 로그. "둘러본다" → 키워드로 `조사` 분류 → `look_around` 호출 |
 
-| Agent 실행 로그 | 엔딩 |
+| Agent 실행 로그 (전투) | 엔딩 (게임 오버) |
 |---|---|
-| <!-- ![실행 로그](docs/screenshots/logs.png) --> 📷 `docs/screenshots/logs.png` | <!-- ![엔딩](docs/screenshots/ending.png) --> 📷 `docs/screenshots/ending.png` |
+| ![실행 로그](docs/screenshots/logs.png) | ![게임 오버](docs/screenshots/ending.png) |
+| `attack` 입력값과 결과: 명중 판정, 데미지(주사위 + `damage_bonus`), 몬스터 반격. 사이드바에 전투 턴과 몬스터 HP 바 | 광산 최심부에서 보스가 10턴을 버티고 도망쳐 **미션 실패**. HP가 남아 있어도 게임 오버가 됨 |
 
 ## 주요 기능
 
