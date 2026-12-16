@@ -90,7 +90,9 @@ def describe_result(tool: str, result: dict) -> str:
         text = (f"{result['target']}을(를) 공격했다 (d20: {result['d20']}{result['bonus']:+d}="
                 f"{result['total']} vs AC {result['target_ac']}, {'명중' if result['hit'] else '빗나감'}).")
         if result["hit"]:
-            text += f" {result['damage']} 피해! 남은 HP {result['monster_hp']}/{result['monster_max_hp']}."
+            text += (f" {result['damage']} 피해 (주사위 {'+'.join(map(str, result['damage_roll']))}"
+                     f" + 보너스 {result['damage_bonus']} = {result['damage']})!"
+                     f" 남은 HP {result['monster_hp']}/{result['monster_max_hp']}.")
         counter = result.get("counterattack")
         if counter:
             if counter["hit"]:

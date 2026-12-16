@@ -148,6 +148,9 @@ def test_attack_kills_monster(game, fix_rolls):
     fix_rolls(15, 8)  # 명중 15+3=18, 데미지 1d8+3 = 11
     result = call(tools.attack, target="박쥐")
     assert result["hit"] is True
+    assert result["damage_roll"] == [8]
+    assert result["damage_bonus"] == 3            # 전사 1d8+3
+    assert result["damage"] == sum(result["damage_roll"]) + result["damage_bonus"]
     assert result["monster_defeated"] is True
     assert "counterattack" not in result
     assert db.get_monster("crossroads")["alive"] is False

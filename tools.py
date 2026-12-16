@@ -356,7 +356,9 @@ def attack(target: str) -> dict:
         dice = roll(job["damage"])
         monster_hp = max(0, monster_hp - dice["total"])
         db.set_monster_hp(room_id, monster_hp)
-        result.update(damage_roll=dice["rolls"], damage=dice["total"])
+        # 데미지 주사위 합 + 보너스 = 최종 데미지 (예: 1d8+3 → [5] + 3 = 8)
+        result.update(damage_dice=job["damage"], damage_roll=dice["rolls"],
+                      damage_bonus=dice["modifier"], damage=dice["total"])
     result.update(monster_hp=monster_hp, monster_max_hp=monster["max_hp"],
                   monster_defeated=monster_hp == 0)
 
