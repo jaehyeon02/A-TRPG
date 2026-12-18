@@ -17,17 +17,18 @@
 ## 요약
 
 ```
-============================= 85 passed in 2.95s ==============================
+============================= 101 passed in 7.35s =============================
 ```
 
 | 파일 | 대상 | 테스트 수 | 결과 |
 |---|---|---|---|
-| `tests/test_tools.py` | Tool 9종 정상/예외 동작 | 21 | ✅ 전부 통과 |
+| `tests/test_tools.py` | Tool 9종 정상/예외 동작, 자연 20/1 규칙 | 27 | ✅ 전부 통과 |
 | `tests/test_agent.py` | check_state 판정, 의도 분류, LLM 오류 처리, 그래프 흐름(가짜 LLM), 직업 선택 | 36 | ✅ 전부 통과 |
-| `tests/test_app.py` | 가짜 LLM 모드, Streamlit 화면 흐름(AppTest), 주사위 패널 | 7 | ✅ 전부 통과 |
-| `tests/test_dice.py` | 주사위 패널 함수: 명중/빗나감, 반격, 대성공/대실패, 함정·판정·아이템, 주사위 없는 턴 | 11 | ✅ 전부 통과 |
+| `tests/test_app.py` | 가짜 LLM 모드, Streamlit 화면 흐름(AppTest), 주사위 패널, 던전 지도 | 8 | ✅ 전부 통과 |
+| `tests/test_dice.py` | 주사위 패널 함수: 명중/빗나감, 반격, 대성공/대실패, 함정·판정·아이템, 주사위 없는 턴, 화면 합계 검증 | 13 | ✅ 전부 통과 |
+| `tests/test_map.py` | 던전 지도: 현재/가본/안 가본 방, 정보 숨김, 잠긴 방, 연결, DOT 출력 | 7 | ✅ 전부 통과 |
 | `tests/test_verify.py` | 서술 숫자 검증 규칙, 틀린 서술 다시 쓰기·요약 대체 (가짜 LLM) | 10 | ✅ 전부 통과 |
-| **합계** | | **85** | **✅ 85 passed** |
+| **합계** | | **101** | **✅ 101 passed** |
 
 ## 필수 테스트 6건
 
@@ -93,6 +94,11 @@
 | `test_natural_20_and_1` | 자연 20 "⭐ 대성공", 자연 1 "💥 대실패" 표시 |
 | `test_no_dice_this_turn` | 주사위 없는 턴·실패한 Tool은 굴림 없음 |
 | `test_dice_panel_and_history` | Streamlit: 주사위 카드와 최근 기록 표시, 새 게임 시 기록 초기화 |
+| `test_skill_check_natural_20_and_1`, `test_attack_natural_20_hits_any_ac`, `test_attack_natural_1_always_misses`, `test_counterattack_natural_20_always_hits`, `test_trap_natural_20_and_1` | 자연 20은 합계가 모자라도 성공·명중, 자연 1은 합계가 넘쳐도 실패·빗나감 |
+| `test_displayed_sums_always_correct` | 무작위 100판의 모든 굴림에서 화면 계산식(`a + b = c`)과 피해 줄의 합계가 맞음 |
+| `test_start_map_hides_unvisited_rooms`, `test_dot_output` | 안 가본 방의 몬스터·아이템은 지도 데이터와 DOT 글자 어디에도 없음 |
+| `test_locked_room_and_key` | 열쇠 없으면 🔒, 있으면 🔓, 들어간 뒤엔 잠금 표시 없음 |
+| `test_current_map_follows_game`, `test_sidebar_map` | 이동·처치에 따라 지도(현재 위치, 몬스터)가 바뀜 |
 
 ## 수동 확인
 

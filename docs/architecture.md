@@ -44,6 +44,7 @@ flowchart LR
 | `app.py` | Streamlit 화면: 시작 화면, 채팅, 주사위 패널, 캐릭터 시트, 실행 로그 |
 | `agent.py` | LangGraph 그래프, 상태 판정(`evaluate_state`), LLM 오류 처리, 콘솔 플레이 |
 | `verify.py` | 서술 속 숫자를 Tool 결과와 비교하는 검증 규칙, Tool 결과 요약 문장 |
+| `dungeon_map.py` | 사이드바 던전 지도: 플레이어가 아는 정보만으로 지도 데이터를 만들고 Graphviz DOT로 변환 (`st.graphviz_chart`가 브라우저에서 그림) |
 | `dice.py` | 주사위 패널용 순수 함수: tool_logs에서 굴림(d20 판정, 피해, 대성공/대실패)을 뽑아 표시 문자열로 변환 |
 | `tools.py` | GM이 호출하는 Tool 9종. 모든 랜덤 값 생성, 결과는 항상 dict |
 | `db.py` | SQLite 테이블 생성과 CRUD, JSON 로드 |
@@ -148,7 +149,7 @@ stateDiagram-v2
 | Tool | 입력 | 하는 일 | 실패(거절) 예시 |
 |---|---|---|---|
 | `roll_dice` | `expression` | `1d20+3`, `2d6` 같은 식을 굴림 | 잘못된 식, 개수/면 수 범위 밖 |
-| `skill_check` | `stat`, `dc` | 1d20 + 능력치 보정 ≥ DC 판정 | 없는 능력치, DC 범위 밖 |
+| `skill_check` | `stat`, `dc` | 1d20 + 능력치 보정 ≥ DC 판정 (자연 20 무조건 성공, 자연 1 무조건 실패) | 없는 능력치, DC 범위 밖 |
 | `get_character` | 없음 | HP, 능력치, 인벤토리, 위치, phase 조회 | 캐릭터 없음 |
 | `update_hp` | `amount` | HP 증감 (0 ~ 최대 HP로 제한) | 정수 아님 |
 | `use_item` | `item_name` | 회복 / 화염병 피해 / 연막탄 도주 / 도구 사용 | 인벤토리에 없음, 대상 몬스터 없음 |

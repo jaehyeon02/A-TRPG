@@ -12,6 +12,7 @@ import agent
 import config
 import db
 import dice
+import dungeon_map
 
 PHASE_LABELS = {
     "exploration": "🧭 탐험",
@@ -102,8 +103,10 @@ def show_sidebar(state: dict) -> None:
         else:
             st.write("(비어 있음)")
 
-        st.subheader("📍 현재 위치")
-        st.write(rooms[char["current_room"]]["name"])
+        st.subheader("🗺️ 던전 지도")
+        st.write(f"📍 {rooms[char['current_room']]['name']}")
+        st.graphviz_chart(dungeon_map.map_to_dot(dungeon_map.current_map()), width="stretch")
+        st.caption(dungeon_map.LEGEND)
 
         st.subheader("🎯 게임 단계")
         st.write(PHASE_LABELS.get(state["phase"], state["phase"]))

@@ -148,3 +148,17 @@ def test_dice_panel_and_history(app):
     next(b for b in app.sidebar.button if "새 게임" in b.label).click()
     app.run()
     assert "dice_history" not in app.session_state
+
+
+# ── 던전 지도 ─────────────────────────────────────────
+
+def test_sidebar_map(app):
+    """사이드바에 던전 지도(Graphviz)가 있고, 이동하면 현재 위치가 바뀐다."""
+    start(app)
+    chart = app.sidebar.get("graphviz_chart")[0]
+    assert "📍 광산 입구" in chart.proto.spec
+    assert "동굴 박쥐 떼" not in chart.proto.spec   # 안 가본 방의 몬스터는 숨김
+
+    app.chat_input[0].set_value("갈림길로 간다").run()
+    spec = app.sidebar.get("graphviz_chart")[0].proto.spec
+    assert "📍 갱도 갈림길" in spec and "👹 동굴 박쥐 떼" in spec

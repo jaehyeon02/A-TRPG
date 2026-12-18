@@ -68,6 +68,15 @@ def roll(expression: str) -> dict:
     }
 
 
+def d20_success(d20: int, total: int, target: int) -> bool:
+    """d20 판정 성공 여부. 자연 20은 무조건 성공, 자연 1은 무조건 실패, 그 외엔 합계 >= 목표값."""
+    if d20 == 20:
+        return True
+    if d20 == 1:
+        return False
+    return total >= target
+
+
 def find_id(name: str, candidates: dict) -> str | None:
     """ID 또는 한국어 이름(일부만 써도 됨)으로 candidates에서 ID를 찾는다."""
     key = (name or "").strip().lower()
@@ -122,7 +131,7 @@ def roll_dice(expression: str) -> dict:
 @tool
 @safe_tool
 def skill_check(stat: str, dc: int) -> dict:
-    """현재 캐릭터의 능력치로 판정한다 (1d20 + 능력치 보정 >= DC 이면 성공).
+    """현재 캐릭터의 능력치로 판정한다 (1d20 + 능력치 보정 >= DC 이면 성공, 자연 20은 무조건 성공, 자연 1은 무조건 실패).
 
     Args:
         stat: 능력치. "STR"(힘), "DEX"(민첩), "INT"(지능) 중 하나
@@ -152,7 +161,7 @@ def skill_check(stat: str, dc: int) -> dict:
         "d20": d20,
         "bonus": bonus,
         "total": total,
-        "passed": total >= dc,
+        "passed": d20_success(d20, total, dc),
     }
 
 
@@ -312,7 +321,7 @@ def move_to_room(room_id: str) -> dict:
         db.mark_trap_done(target)
         bonus = char["stats"][trap["stat"]]
         d20 = random.randint(1, 20)
-        passed = d20 + bonus >= trap["dc"]
+        passed = d20_success(d20, d20 + bonus, trap["dc"])
         trap_result = {"description": trap["description"], "stat": trap["stat"], "dc": trap["dc"],
                        "d20": d20, "bonus": bonus, "total": d20 + bonus, "passed": passed}
         if not passed:
@@ -351,7 +360,7 @@ def attack(target: str) -> dict:
     job = db.load_classes()[char["class_id"]]
     bonus = char["stats"][job["attack_stat"]]
     d20 = random.randint(1, 20)
-    hit = d20 + bonus >= monster["ac"]
+    hit = d20_success(d20, d20 + bonus, monster["ac"])
     result = {"success": True, "target": monster["name"], "attack_stat": job["attack_stat"],
               "d20": d20, "bonus": bonus, "total": d20 + bonus, "target_ac": monster["ac"], "hit": hit}
 
@@ -370,7 +379,7 @@ def attack(target: str) -> dict:
     if monster_hp > 0:
         player_ac = config.PLAYER_BASE_AC + char["stats"]["DEX"]
         m_d20 = random.randint(1, 20)
-        m_hit = m_d20 + monster["attack_bonus"] >= player_ac
+        m_hit = d20_success(m_d20, m_d20 + monster["attack_bonus"], player_ac)
         counter = {"d20": m_d20, "bonus": monster["attack_bonus"],
                    "total": m_d20 + monster["attack_bonus"], "player_ac": player_ac, "hit": m_hit}
         if m_hit:

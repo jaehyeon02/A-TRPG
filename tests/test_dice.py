@@ -1,5 +1,8 @@
 """주사위 패널 순수 함수(dice.py) 테스트. 실제 Tool을 주사위 값 고정으로 돌려 나온 결과를 사용한다."""
 
+import random
+import re
+
 import db
 import dice
 import tools
@@ -146,3 +149,62 @@ def test_history_entry():
     entry = dice.history_entry(roll, turn=3)
     assert entry == {"turn": 3, "title": "⚔️ 공격: 동굴 박쥐 떼", "summary": "d20 15 → 18 vs AC 11, 피해 8",
                      "result_text": "명중", "good": True, "crit": None}
+
+
+# ── 화면 계산식 합계 검증 ─────────────────────────────
+
+def arithmetic_ok(line: str) -> bool:
+    """'15 + 3(STR) = 18 vs AC 11', '피해 1d8+3 → 5 + 3 = 8' 같은 줄의 왼쪽 합이 '=' 오른쪽과 같은지."""
+    expr = line.split("→")[-1]                  # 피해 줄은 화살표 뒤만
+    expr = re.sub(r"\([^)]*\)", "", expr)       # (STR) 같은 이름 제거
+    left, right = expr.split("=")
+    right_value = int(right.split()[0])
+    tokens = left.replace("+", " + ").replace("-", " - ").split()
+    value, sign = 0, 1
+    for token in tokens:
+        if token == "+":
+            sign = 1
+        elif token == "-":
+            sign = -1
+        else:
+            value += sign * int(token)
+    return value == right_value
+
+
+def test_arithmetic_helper_catches_wrong_sum():
+    """검사 도우미 자체 확인: '15 + 3(STR) = 15'는 틀렸다고 판단해야 한다."""
+    assert arithmetic_ok("15 + 3(STR) = 18 vs AC 11")
+    assert not arithmetic_ok("15 + 3(STR) = 15 vs AC 11")
+    assert arithmetic_ok("9 - 1(INT) = 8 vs DC 12")
+    assert arithmetic_ok("피해 1d8+3 → 5 + 3 = 8")
+
+
+def test_displayed_sums_always_correct(game):
+    """무작위 주사위 100판: 화면 계산식(format_calc, format_damage)의 합계가 항상 맞는다."""
+    random.seed(7)
+    checked = 0
+    for i in range(100):
+        class_id = ["warrior", "rogue", "mage"][i % 3]
+        db.create_character("테스터", class_id)
+        db.add_item("healing_potion")
+        db.set_hp(5)
+        logs = [run(tools.use_item, item_name="치유 물약"),
+                run(tools.skill_check, stat=["STR", "DEX", "INT"][i % 3], dc=12),
+                run(tools.roll_dice, expression=f"{1 + i % 3}d6{'+-'[i % 2]}{i % 4}")]
+        db.set_current_room("crossroads")
+        logs.append(run(tools.attack, target="박쥐"))       # 공격 + (살아 있으면) 반격
+        db.set_monster_hp("crossroads", 0)
+        db.set_monster_hp("collapsed_tunnel", 0)
+        logs.append(run(tools.move_to_room, room_id="collapsed_tunnel"))  # 함정
+
+        for roll in dice.extract_rolls(logs):
+            calc = dice.format_calc(roll)
+            assert arithmetic_ok(calc), calc
+            if roll["d20"] is not None:
+                assert roll["d20"] + roll["bonus"] == roll["total"], roll
+            if roll["damage"]:
+                line = dice.format_damage(roll["damage"])
+                assert arithmetic_ok(line), line
+                assert sum(roll["damage"]["rolls"]) + roll["damage"]["bonus"] == roll["damage"]["total"], roll
+            checked += 1
+    assert checked > 500  # 충분히 많은 굴림을 확인했는지

@@ -204,3 +204,76 @@ def test_tools_without_character(tmp_path, monkeypatch):
                        (tools.look_around, {}), (tools.update_hp, {"amount": 1})]:
         result = tool.invoke(args)
         assert result["success"] is False
+
+
+# ── 자연 20 / 자연 1 규칙 ─────────────────────────────
+
+def test_d20_success_rule():
+    """자연 20은 합계가 모자라도 성공, 자연 1은 합계가 넘쳐도 실패, 나머지는 합계로 판단."""
+    assert tools.d20_success(20, 23, 30) is True
+    assert tools.d20_success(1, 4, 2) is False
+    assert tools.d20_success(10, 13, 13) is True
+    assert tools.d20_success(10, 12, 13) is False
+
+
+def test_skill_check_natural_20_and_1(game, fix_rolls):
+    """능력치 판정: 20+3=23 < DC 30이어도 자연 20이면 성공, 1+3=4 ≥ DC 2여도 자연 1이면 실패."""
+    fix_rolls(20)
+    assert call(tools.skill_check, stat="STR", dc=30)["passed"] is True
+    fix_rolls(1)
+    assert call(tools.skill_check, stat="STR", dc=2)["passed"] is False
+
+
+def patch_bat(monkeypatch, **changes) -> None:
+    """박쥐(cave_bat) 데이터의 일부 값을 테스트용으로 바꾼다 (AC, 공격 보정 등)."""
+    original = db.load_monsters
+
+    def patched() -> dict:
+        monsters = original()
+        monsters["cave_bat"].update(changes)
+        return monsters
+    monkeypatch.setattr(db, "load_monsters", patched)
+
+
+def test_attack_natural_20_hits_any_ac(game, fix_rolls, monkeypatch):
+    """AC 30인 박쥐도 자연 20이면 명중."""
+    patch_bat(monkeypatch, ac=30)
+    db.set_current_room("crossroads")
+    fix_rolls(20, 8)
+    result = call(tools.attack, target="박쥐")
+    assert result["total"] < result["target_ac"] and result["hit"] is True
+
+
+def test_attack_natural_1_always_misses(game, fix_rolls, monkeypatch):
+    """AC 2인 박쥐에게도 자연 1이면 빗나감. 반격도 자연 1이면 공격 보정이 커도 빗나감."""
+    patch_bat(monkeypatch, ac=2, attack_bonus=30)
+    db.set_current_room("crossroads")
+    fix_rolls(1, 1)  # 내 공격 자연 1, 박쥐 반격 자연 1 (1+30=31 ≥ 내 AC 11이지만 실패)
+    result = call(tools.attack, target="박쥐")
+    assert result["total"] >= result["target_ac"] and result["hit"] is False
+    assert result["counterattack"]["total"] >= result["counterattack"]["player_ac"]
+    assert result["counterattack"]["hit"] is False
+
+
+def test_counterattack_natural_20_always_hits(game, fix_rolls, monkeypatch):
+    """반격: 공격 보정 -30이어도 자연 20이면 명중."""
+    patch_bat(monkeypatch, attack_bonus=-30)
+    db.set_current_room("crossroads")
+    fix_rolls(2, 20, 3)  # 내 공격 빗나감, 박쥐 반격 자연 20, 피해 3
+    counter = call(tools.attack, target="박쥐")["counterattack"]
+    assert counter["total"] < counter["player_ac"] and counter["hit"] is True
+
+
+def test_trap_natural_20_and_1(game, fix_rolls, monkeypatch):
+    """함정 DEX 판정에도 같은 규칙: DC 30이어도 자연 20이면 회피."""
+    original = db.load_scenario
+
+    def hard_trap() -> dict:
+        scenario = original()
+        scenario["rooms"]["collapsed_tunnel"]["trap"]["dc"] = 30
+        return scenario
+    monkeypatch.setattr(db, "load_scenario", hard_trap)
+    db.set_current_room("crossroads")
+    db.set_monster_hp("crossroads", 0)
+    fix_rolls(20)
+    assert call(tools.move_to_room, room_id="collapsed_tunnel")["trap"]["passed"] is True
