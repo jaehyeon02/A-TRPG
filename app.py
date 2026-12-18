@@ -145,7 +145,7 @@ def show_logs(state: dict) -> None:
         for log in state["tool_logs"]:
             if log["type"] == "intent":
                 st.markdown(f"**🔎 의도 분류:** `{log['intent']}` ({log['method']})")
-            else:
+            elif log["type"] == "tool":
                 ok = "✅" if log["result"].get("success") else "❌"
                 st.markdown(f"**{ok} Tool #{log['round']}: `{log['tool']}`**")
                 left, right = st.columns(2)
@@ -156,6 +156,13 @@ def show_logs(state: dict) -> None:
 
         for event in state["events"]:
             st.info(f"📢 {event}")
+
+        # 서술 검증 결과 (서술이 만들어진 뒤에 실행되므로 마지막에 표시)
+        for log in state["tool_logs"]:
+            if log["type"] == "verify":
+                st.markdown(f"**{agent.verify_label(log)}**")
+                for problem in log["problems"]:
+                    st.caption(f"❗ {problem}")
 
 
 def handle_input(state: dict, user_input: str) -> None:

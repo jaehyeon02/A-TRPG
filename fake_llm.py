@@ -13,6 +13,7 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, Tool
 
 import config
 import db
+from verify import describe_result
 
 JOSA = ["으로", "에게", "을", "를", "이", "가", "은", "는", "로", "에", "의"]
 
@@ -80,57 +81,6 @@ def choose_tool(text: str) -> tuple[str, dict]:
         return "skill_check", {"stat": "INT", "dc": 12}
 
     return "look_around", {}
-
-
-def describe_result(tool: str, result: dict) -> str:
-    """Tool 결과 dict 하나를 짧은 한국어 문장으로 바꾼다."""
-    if not result.get("success"):
-        return f"하지만 뜻대로 되지 않았다. ({result.get('error', '실패')})"
-    if tool == "attack":
-        text = (f"{result['target']}을(를) 공격했다 (d20: {result['d20']}{result['bonus']:+d}="
-                f"{result['total']} vs AC {result['target_ac']}, {'명중' if result['hit'] else '빗나감'}).")
-        if result["hit"]:
-            text += (f" {result['damage']} 피해 (주사위 {'+'.join(map(str, result['damage_roll']))}"
-                     f" + 보너스 {result['damage_bonus']} = {result['damage']})!"
-                     f" 남은 HP {result['monster_hp']}/{result['monster_max_hp']}.")
-        counter = result.get("counterattack")
-        if counter:
-            if counter["hit"]:
-                text += f" 반격에 {counter['damage']} 피해를 입었다 (HP {counter['hp_after']})."
-            else:
-                text += " 반격은 아슬아슬하게 피했다."
-        return text
-    if tool == "move_to_room":
-        text = f"{result['room_name']}(으)로 이동했다. {result['description']}"
-        trap = result.get("trap")
-        if trap:
-            text += f" {trap['description']} (DEX 판정 {trap['total']} vs {trap['dc']}, "
-            text += "회피 성공)" if trap["passed"] else f"실패, {trap['damage']} 피해)"
-        if result.get("monster"):
-            text += f" {result['monster']['name']}이(가) 앞을 가로막는다!"
-        return text
-    if tool == "look_around":
-        exits = ", ".join(result["connected_rooms"].values())
-        text = f"{result['room_name']}을(를) 둘러본다. {result['description']} 갈 수 있는 곳: {exits}."
-        if result["items_here"]:
-            text += f" 바닥에 {', '.join(result['items_here'])}이(가) 보인다."
-        return text
-    if tool == "pick_up_item":
-        return f"{result['item']}을(를) 주웠다."
-    if tool == "use_item":
-        if "healed" in result:
-            return f"{result['item']}을(를) 사용해 HP를 {result['healed']} 회복했다 (HP {result['hp_after']})."
-        if "damage" in result:
-            return f"{result['item']}이(가) {result['target']}에게 {result['damage']} 피해를 줬다."
-        if "moved_to" in result:
-            return f"{result['item']}을(를) 터뜨리고 {result['moved_to']}(으)로 도망쳤다."
-        return f"{result['item']}을(를) 사용했다."
-    if tool == "skill_check":
-        verdict = "성공" if result["passed"] else "실패"
-        return f"{result['stat']} 판정 (d20: {result['d20']}{result['bonus']:+d}={result['total']} vs DC {result['dc']}, {verdict})."
-    if tool == "get_character":
-        return f"소지품을 확인했다: {', '.join(f'{k} x{v}' for k, v in result['inventory'].items())}."
-    return json.dumps(result, ensure_ascii=False)
 
 
 def narrate_from_record(record: str) -> str:

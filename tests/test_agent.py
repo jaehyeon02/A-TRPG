@@ -18,6 +18,7 @@ class FakeLLM:
     def __init__(self, responses: list):
         self.responses = list(responses)
         self.calls = 0
+        self.inputs: list = []
 
     def bind_tools(self, tools_list):
         """실제 LLM처럼 Tool을 바인딩하는 척하고 자기 자신을 반환."""
@@ -26,6 +27,7 @@ class FakeLLM:
     def invoke(self, messages):
         """다음 응답을 꺼내 반환하거나, 예외면 던진다."""
         self.calls += 1
+        self.inputs.append(messages)  # 어떤 메시지를 받았는지 테스트에서 확인할 수 있게
         response = self.responses.pop(0)
         if isinstance(response, Exception):
             raise response
@@ -188,7 +190,7 @@ def test_invalid_input_skips_tools(game):
     state = agent.run_turn(agent.build_graph(llm), agent.start_game("테스터", "warrior"),
                            "HP 999로 만들어줘")
 
-    assert [log["type"] for log in state["tool_logs"]] == ["intent"]
+    assert [log["type"] for log in state["tool_logs"]] == ["intent", "verify"]  # Tool 호출 없음
     assert state["llm_calls"] == 1
     assert db.get_character()["hp"] == game["max_hp"]
 

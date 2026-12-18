@@ -1,15 +1,15 @@
 """LangGraph로 만든 AI 게임 마스터 Agent.
 
 흐름 (한 턴)
-  classify_intent ─(잘못된 입력)──────────────────────────────► narrate ─► END
+  classify_intent ─(잘못된 입력)──────────────────────────────► narrate ──┐
+        │                                                                     │
+        ▼                                                                     ▼
+     gm_agent ⇄ tool_node   (Tool 호출이 있으면 반복, 최대 5회)        verify_narration
+        │                                                         (숫자 틀리면 다시 서술 1회,
+        ▼                                                          또 틀리면 요약으로 대체) ─► END
+    check_state ─(game_over / victory)─► game_end ──────────────────────────┘
         │
-        ▼
-     gm_agent ⇄ tool_node   (Tool 호출이 있으면 반복, 최대 5회)
-        │
-        ▼
-    check_state ─(game_over / victory)─► game_end ─► END
-        │
-        └────────(그 외)─────────────────► narrate ─► END
+        └────────(그 외)─────────────────► narrate
 
 콘솔 플레이: python agent.py
 """
@@ -30,6 +30,7 @@ from langgraph.graph.message import add_messages
 
 import config
 import db
+import verify
 from tools import ALL_TOOLS
 
 INTENTS = ["이동", "조사", "전투", "아이템", "대화", "잘못된 입력"]
@@ -53,6 +54,8 @@ class GameState(TypedDict):
     tool_rounds: int       # 이번 턴에 gm_agent → tool_node를 몇 번 돌았는지
     events: list[str]      # check_state가 발견한 게임 이벤트 (서술에 반영)
     llm_calls: int         # 이번 턴에 LLM을 호출한 횟수
+    narration_retries: int        # 이번 턴에 서술을 다시 쓴 횟수
+    narration_feedback: list[str]  # 서술 검증에서 찾은 숫자 오류 (다시 쓸 때 LLM에게 전달)
 
 
 # ── LLM 호출 (오류 종류별 처리) ───────────────────────
@@ -251,22 +254,65 @@ def make_nodes(llm, progress: Callable[[str], None]):
 
     def narrate(state: GameState) -> dict:
         """이번 턴 기록을 바탕으로 최종 GM 서술을 만든다."""
-        progress("📜 서술 중...")
+        progress("📜 서술 다시 쓰는 중 (숫자 오류 수정)..." if state["narration_retries"] else "📜 서술 중...")
         return {"messages": narration_messages(state, llm), "llm_calls": state["llm_calls"] + 1}
 
     def game_end(state: GameState) -> dict:
         """게임 오버 / 미션 실패 / 승리 마무리 서술을 만든다."""
-        progress("📜 엔딩 서술 중...")
-        if state["phase"] == "victory":
-            banner = "🏆 승리! 버려진 광산을 정복했습니다."
-        elif db.get_character()["hp"] > 0:
-            banner = "🏃 미션 실패: 보스가 도망쳤습니다."
-        else:
-            banner = "💀 게임 오버"
-        return {"messages": narration_messages(state, llm, suffix=f"\n\n**{banner}**"),
+        progress("📜 엔딩 다시 쓰는 중 (숫자 오류 수정)..." if state["narration_retries"] else "📜 엔딩 서술 중...")
+        return {"messages": narration_messages(state, llm, suffix=ending_banner(state["phase"])),
                 "llm_calls": state["llm_calls"] + 1}
 
-    return classify_intent, gm_agent, tool_node, check_state, narrate, game_end
+    def verify_narration(state: GameState) -> dict:
+        """서술 속 숫자를 Tool 결과와 비교한다. 틀리면 1번 다시 쓰게 하고, 또 틀리면 요약으로 대체한다."""
+        progress("🔍 서술 검증 중...")
+        last = state["messages"][-1]
+        problems = check_narration(state, config.get_text(last))
+        attempt = state["narration_retries"] + 1
+        log = {"type": "verify", "attempt": attempt, "problems": problems}
+
+        if not problems:
+            log["action"] = "pass"
+            return {"tool_logs": state["tool_logs"] + [log], "narration_feedback": []}
+
+        if state["narration_retries"] < config.MAX_NARRATION_RETRIES:
+            # 틀린 서술은 지우고, 오류 목록을 들고 narrate(또는 game_end)로 돌아감
+            log["action"] = "retry"
+            progress(f"   → 숫자 오류 {len(problems)}개 발견, 서술을 다시 씁니다.")
+            return {"messages": [RemoveMessage(id=last.id)],
+                    "tool_logs": state["tool_logs"] + [log],
+                    "narration_retries": attempt,
+                    "narration_feedback": problems}
+
+        # 다시 써도 틀림 → Tool 결과로 만든 요약 문장으로 대체
+        log["action"] = "fallback"
+        progress("   → 다시 써도 숫자가 틀려 Tool 결과 요약으로 대체합니다.")
+        text = verify.fallback_text(state["tool_logs"], state["events"], state["intent"] == INVALID)
+        if state["phase"] in TERMINAL_PHASES:
+            text += ending_banner(state["phase"])
+        return {"messages": [RemoveMessage(id=last.id), AIMessage(content=text)],
+                "tool_logs": state["tool_logs"] + [log]}
+
+    return classify_intent, gm_agent, tool_node, check_state, narrate, game_end, verify_narration
+
+
+def ending_banner(phase: str) -> str:
+    """엔딩 서술 끝에 붙일 배너 (승리 / 미션 실패 / 게임 오버)."""
+    if phase == "victory":
+        banner = "🏆 승리! 버려진 광산을 정복했습니다."
+    elif db.get_character()["hp"] > 0:
+        banner = "🏃 미션 실패: 보스가 도망쳤습니다."
+    else:
+        banner = "💀 게임 오버"
+    return f"\n\n**{banner}**"
+
+
+def check_narration(state: GameState, text: str) -> list[str]:
+    """이번 턴 기록과 현재 상태를 모아 verify.find_problems()로 서술의 숫자 오류를 찾는다."""
+    char = db.get_character()
+    context_numbers = {char["hp"], char["max_hp"], state["combat_turn"], config.MAX_COMBAT_TURNS}
+    context_texts = [last_human_text(state)] + state["events"]
+    return verify.find_problems(text, state["tool_logs"], context_numbers, context_texts)
 
 
 def narration_messages(state: GameState, llm, suffix: str = "") -> list:
@@ -291,6 +337,9 @@ def narration_messages(state: GameState, llm, suffix: str = "") -> list:
         f"GM 요약: {draft or '(없음)'}\n"
         f"게임 이벤트: {' / '.join(state['events']) or '(없음)'}"
     )
+    if state["narration_feedback"]:
+        record += ("\n\n[이전 서술의 숫자 오류: 반드시 고칠 것. 숫자는 Tool 호출 기록의 값만 사용]\n"
+                   + "\n".join(f"- {p}" for p in state["narration_feedback"]))
     response = call_llm(llm, [
         SystemMessage(content=read_prompt(config.NARRATE_PROMPT_PATH)),
         HumanMessage(content=f"[이번 턴 기록]\n{record}"),
@@ -320,6 +369,14 @@ def route_after_check(state: GameState) -> str:
     return "game_end" if state["phase"] in TERMINAL_PHASES else "narrate"
 
 
+def route_after_verify(state: GameState) -> str:
+    """검증이 다시 쓰기를 요청했으면 서술을 만든 노드로 돌아가고, 아니면 끝낸다."""
+    last_log = state["tool_logs"][-1]
+    if last_log["type"] == "verify" and last_log["action"] == "retry":
+        return "game_end" if state["phase"] in TERMINAL_PHASES else "narrate"
+    return END
+
+
 # ── 그래프 조립 ───────────────────────────────────────
 
 
@@ -332,7 +389,7 @@ def build_graph(llm=None, progress: Callable[[str], None] | None = None):
         llm = config.get_llm()
     if progress is None:
         progress = lambda message: None  # 진행 표시가 필요 없으면 아무것도 안 함
-    classify_intent, gm_agent, tool_node, check_state, narrate, game_end = make_nodes(llm, progress)
+    classify_intent, gm_agent, tool_node, check_state, narrate, game_end, verify_narration = make_nodes(llm, progress)
 
     graph = StateGraph(GameState)
     graph.add_node("classify_intent", classify_intent)
@@ -341,14 +398,17 @@ def build_graph(llm=None, progress: Callable[[str], None] | None = None):
     graph.add_node("check_state", check_state)
     graph.add_node("narrate", narrate)
     graph.add_node("game_end", game_end)
+    graph.add_node("verify_narration", verify_narration)
 
     graph.add_edge(START, "classify_intent")
     graph.add_conditional_edges("classify_intent", route_after_classify, ["gm_agent", "narrate"])
     graph.add_conditional_edges("gm_agent", route_after_gm, ["tool_node", "check_state"])
     graph.add_edge("tool_node", "gm_agent")  # 반복 (Tool 결과를 보고 다시 판단)
     graph.add_conditional_edges("check_state", route_after_check, ["game_end", "narrate"])
-    graph.add_edge("narrate", END)
-    graph.add_edge("game_end", END)
+    graph.add_edge("narrate", "verify_narration")
+    graph.add_edge("game_end", "verify_narration")
+    # 반복: 숫자가 틀리면 서술을 다시 쓰러 돌아감 (최대 1번)
+    graph.add_conditional_edges("verify_narration", route_after_verify, ["narrate", "game_end", END])
     return graph.compile()
 
 
@@ -372,6 +432,8 @@ def start_game(name: str, class_id: str) -> GameState:
         "tool_rounds": 0,
         "events": [],
         "llm_calls": 0,
+        "narration_retries": 0,
+        "narration_feedback": [],
     }
 
 
@@ -395,6 +457,8 @@ def run_turn(graph, state: GameState, user_input: str) -> GameState:
         "tool_rounds": 0,
         "events": [],
         "llm_calls": 0,
+        "narration_retries": 0,
+        "narration_feedback": [],
     }
     return graph.invoke(turn_input)
 
@@ -431,6 +495,15 @@ def ask_character() -> tuple[str, str]:
         print("1~3 또는 전사/도적/마법사 중에서 골라 주세요.")
 
 
+def verify_label(log: dict) -> str:
+    """서술 검증 로그를 사람이 읽을 문구로 바꾼다 (콘솔 / Streamlit 공용)."""
+    if log["action"] == "retry":
+        return "🔁 서술 수정 1회 (숫자 오류 발견 → 다시 씀)"
+    if log["action"] == "fallback":
+        return "⚠️ 다시 써도 숫자가 틀려 Tool 결과 요약으로 대체"
+    return "✅ 서술 검증 통과" if log["attempt"] == 1 else "✅ 수정된 서술 검증 통과"
+
+
 def print_progress(message: str) -> None:
     """진행 상황을 바로 콘솔에 출력한다."""
     print(message, flush=True)
@@ -442,6 +515,10 @@ def print_logs(state: GameState) -> None:
     for log in state["tool_logs"]:
         if log["type"] == "intent":
             print(f"[의도 분류] {log['intent']} ({log['method']})")
+        elif log["type"] == "verify":
+            print(f"[서술 검증] {verify_label(log)}")
+            for problem in log["problems"]:
+                print(f"    - {problem}")
         else:
             args = json.dumps(log["args"], ensure_ascii=False)
             result = json.dumps(log["result"], ensure_ascii=False)

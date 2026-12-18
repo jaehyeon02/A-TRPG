@@ -4,7 +4,7 @@
 
 | 항목 | 값 |
 |---|---|
-| 실행일 | 2026-12-16 |
+| 실행일 | 2026-12-18 |
 | OS | Windows 11 |
 | Python | 3.12.10 |
 | pytest | 9.2.0 |
@@ -17,7 +17,7 @@
 ## 요약
 
 ```
-============================= 63 passed in 2.14s ==============================
+============================= 73 passed in 2.56s ==============================
 ```
 
 | 파일 | 대상 | 테스트 수 | 결과 |
@@ -25,7 +25,8 @@
 | `tests/test_tools.py` | Tool 9종 정상/예외 동작 | 21 | ✅ 전부 통과 |
 | `tests/test_agent.py` | check_state 판정, 의도 분류, LLM 오류 처리, 그래프 흐름(가짜 LLM), 직업 선택 | 36 | ✅ 전부 통과 |
 | `tests/test_app.py` | 가짜 LLM 모드, Streamlit 화면 흐름(AppTest) | 6 | ✅ 전부 통과 |
-| **합계** | | **63** | **✅ 63 passed** |
+| `tests/test_verify.py` | 서술 숫자 검증 규칙, 틀린 서술 다시 쓰기·요약 대체 (가짜 LLM) | 10 | ✅ 전부 통과 |
+| **합계** | | **73** | **✅ 73 passed** |
 
 ## 필수 테스트 6건
 
@@ -60,6 +61,8 @@
 | `test_fake_llm_plays_through_tools` | 가짜 LLM으로 둘러보기·줍기·이동·공격·치트 거절 5턴 진행 |
 | `test_play_turn_shows_logs_and_sheet` | Streamlit: 행동 입력 후 사이드바(위치·phase)와 실행 로그(Tool 이름·입력 JSON) 갱신 |
 | `test_new_game_resets` | Streamlit: 새 게임 시 DB와 화면 초기화 |
+| `test_correct_numbers_pass` | Tool 결과와 같은 숫자만 쓴 서술은 검증 통과 |
+| `test_narration_passes_first_time` | 숫자가 맞으면 한 번에 "✅ 서술 검증 통과", LLM 3회 |
 
 ### 예외 / 방어 동작
 
@@ -81,6 +84,10 @@
 | `test_llm_error_mid_turn_raises_and_syncs` | 턴 중간 429 발생 시 오류 전달, DB 기준으로 state 복구 |
 | `test_finished_game_rejects_input` | 게임 종료 후 입력은 그래프 실행 없이 안내 |
 | `test_start_requires_name` | Streamlit: 이름 없이 시작하면 경고 |
+| `test_wrong_damage_detected`, `test_wrong_d20_detected`, `test_wrong_hp_detected`, `test_unknown_number_detected` | 서술의 틀린 피해·d20·HP 숫자, 기록에 없는 숫자 검출 |
+| `test_wrong_narration_retried_once` | 가짜 LLM이 "9 피해"(실제 8)라고 쓰면 오류를 전달해 1회 다시 쓰고, 고친 서술만 남음 |
+| `test_wrong_twice_falls_back_to_summary` | 다시 써도 틀리면 Tool 결과 요약(📋)으로 대체 |
+| `test_fallback_keeps_ending_banner` | 엔딩 서술이 요약으로 대체돼도 게임 오버 배너 유지 |
 
 ## 수동 확인
 

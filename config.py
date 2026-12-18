@@ -26,6 +26,7 @@ DB_PATH = BASE_DIR / "game.db"
 # ── 게임 규칙 상수 ─────────────────────────────────────
 MAX_COMBAT_TURNS = 10        # 전투 최대 턴 수 (넘기면 적이 도망)
 MAX_TOOL_CALLS_PER_TURN = 5  # 한 턴에 gm_agent ↔ tool_node 반복 최대 횟수
+MAX_NARRATION_RETRIES = 1    # 서술 숫자가 틀렸을 때 다시 쓰는 최대 횟수 (그래도 틀리면 요약으로 대체)
 PLAYER_BASE_AC = 10          # 플레이어 방어도 = 10 + DEX 보정 (몬스터 반격 명중 기준)
 MAX_DICE_COUNT = 100         # 주사위 식에서 허용하는 최대 개수 (예: 100d6)
 MAX_DICE_SIDES = 1000        # 주사위 면 수 최대값

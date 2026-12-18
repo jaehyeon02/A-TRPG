@@ -15,7 +15,7 @@ flowchart LR
     end
 
     subgraph Agent["agent.py (LangGraph)"]
-        Graph["StateGraph<br/>classify → gm ⇄ tool → check → narrate"]
+        Graph["StateGraph<br/>classify → gm ⇄ tool → check → narrate → verify"]
     end
 
     subgraph LLM["LLM (config.get_llm)"]
@@ -43,6 +43,7 @@ flowchart LR
 |---|---|
 | `app.py` | Streamlit 화면: 시작 화면, 채팅, 캐릭터 시트, 실행 로그 |
 | `agent.py` | LangGraph 그래프, 상태 판정(`evaluate_state`), LLM 오류 처리, 콘솔 플레이 |
+| `verify.py` | 서술 속 숫자를 Tool 결과와 비교하는 검증 규칙, Tool 결과 요약 문장 |
 | `tools.py` | GM이 호출하는 Tool 9종. 모든 랜덤 값 생성, 결과는 항상 dict |
 | `db.py` | SQLite 테이블 생성과 CRUD, JSON 로드 |
 | `config.py` | `.env` 로드, 경로·게임 상수, `get_llm()`, `get_text()` |
@@ -60,12 +61,18 @@ flowchart TD
     gm -- "tool_calls 없음" --> check["check_state<br/>HP · 몬스터 · 전투 턴 → phase 갱신"]
     check -- "game_over / victory" --> ending["game_end<br/>엔딩 서술"]
     check -- "exploration / combat" --> narrate["narrate<br/>Tool 결과 기반 GM 서술"]
-    narrate --> END([END])
-    ending --> END
+    narrate --> verify["verify_narration<br/>서술 속 숫자 ↔ Tool 결과 비교<br/>(Python 코드)"]
+    ending --> verify
+    verify -- "숫자 틀림, 첫 번째<br/>(오류 목록 전달)" --> redo{{"다시 쓰기 1회"}}
+    redo -- "탐험·전투 중" --> narrate
+    redo -- "엔딩" --> ending
+    verify -- "통과" --> END([END])
+    verify -- "다시 써도 틀림<br/>→ Tool 결과 요약으로 대체" --> END
 ```
 
-- **조건 분기**: `route_after_classify`, `route_after_gm`, `route_after_check`
-- **반복**: `gm_agent → tool_node → gm_agent`. `tool_rounds`가 `MAX_TOOL_CALLS_PER_TURN`(5)에 도달하면 gm_agent는 Tool 없는 LLM으로 마무리해서 처리 안 된 Tool 호출이 남지 않게 합니다.
+- **조건 분기**: `route_after_classify`, `route_after_gm`, `route_after_check`, `route_after_verify`
+- **반복 1**: `gm_agent → tool_node → gm_agent`. `tool_rounds`가 `MAX_TOOL_CALLS_PER_TURN`(5)에 도달하면 gm_agent는 Tool 없는 LLM으로 마무리해서 처리 안 된 Tool 호출이 남지 않게 합니다.
+- **반복 2**: `verify_narration → narrate(또는 game_end) → verify_narration`. 서술 숫자가 틀리면 최대 `MAX_NARRATION_RETRIES`(1)번 다시 씁니다. 그림의 "다시 쓰기 1회"는 이해를 돕기 위한 표시이고, 실제 노드는 아닙니다. 조건부 Edge가 곧바로 narrate나 game_end로 보냅니다.
 
 ### State
 
@@ -80,6 +87,8 @@ flowchart TD
 | `tool_rounds` | 이번 턴 Tool 반복 횟수 |
 | `events` | check_state가 발견한 사건 (전투 시작, 처치, 도주, 엔딩) |
 | `llm_calls` | 이번 턴 LLM 호출 횟수 |
+| `narration_retries` | 이번 턴 서술을 다시 쓴 횟수 (최대 1) |
+| `narration_feedback` | 서술 검증에서 찾은 숫자 오류 목록 (다시 쓸 때 LLM에게 전달) |
 
 ## 3. 한 턴의 시퀀스 예시: "박쥐를 공격한다"
 
@@ -106,6 +115,12 @@ sequenceDiagram
     G->>D: check_state: 몬스터 HP 0 → exploration
     G->>L: narrate (Tool 기록 + 이벤트)
     L-->>G: GM 서술 2~5문장
+    G->>G: verify_narration: 서술 속 숫자(d20 15, 피해 8 ...)를 Tool 결과와 비교
+    alt 숫자 틀림 (예: "9 피해")
+        G->>L: narrate 다시 (틀린 부분 목록 포함)
+        L-->>G: 고친 서술
+        G->>G: 다시 검증 → 또 틀리면 Tool 결과 요약 문장으로 대체
+    end
     G-->>UI: 새 State (messages, tool_logs, phase ...)
     UI-->>P: 채팅 + 캐릭터 시트 + 실행 로그
 ```
@@ -146,11 +161,27 @@ stateDiagram-v2
 ## 6. LLM 사용량과 오류 처리
 
 - **의도 분류**: `data/intent_keywords.json` 키워드로 먼저 분류하고, 의도가 0개 또는 2개 이상 걸릴 때만 LLM을 씁니다. 치트 키워드가 있으면 바로 "잘못된 입력"입니다.
-- **턴당 LLM 호출**: 일반적인 턴은 3회(gm_agent 2 + narrate 1), 치트 거절은 1회입니다. 실행 로그에 횟수가 표시됩니다.
+- **턴당 LLM 호출**: 일반적인 턴은 3회(gm_agent 2 + narrate 1), 치트 거절은 1회입니다. 서술 숫자가 틀려 다시 쓰면 1회가 늘어납니다. 서술 검증 자체는 LLM을 쓰지 않습니다. 실행 로그에 횟수가 표시됩니다.
 - **`call_llm()`**: 429는 "사용량 한도 초과", 503/504와 시간 초과는 "서버가 바쁩니다"로 재시도 없이 바로 알립니다. 그 밖의 오류만 1회 재시도합니다. 타임아웃은 30초입니다.
 - 턴 중간에 실패하면 `sync_from_db()`로 Tool이 이미 바꾼 위치와 phase를 state에 다시 맞춥니다.
 
-## 7. 데이터 저장 (SQLite)
+## 7. 서술 검증 (verify_narration)
+
+LLM이 서술에서 숫자를 잘못 옮기는 경우(예: 실제 피해 8인데 "9 피해")를 **LLM 없이 Python 코드로** 잡아냅니다. 규칙은 `verify.py`에 있습니다.
+
+| 검사 | 내용 | 예시 |
+|---|---|---|
+| 모르는 숫자 | 서술의 숫자가 이번 턴 기록(Tool 입력·결과, 이벤트, 플레이어 입력, 현재 HP·전투 턴)에 하나도 없으면 오류 | "박쥐 42마리" → 42는 기록에 없음 |
+| 항목 불일치 | "피해/데미지", "HP", "d20" 바로 옆 숫자는 그 항목의 실제 값이어야 함 | d20이 15인데 "d20: 18" → 18이 total로 기록에 있어도 오류 |
+
+처리 순서는 이렇습니다.
+1. 통과하면 실행 로그에 **✅ 서술 검증 통과**를 남깁니다.
+2. 틀리면 그 서술을 기록에서 지웁니다. 틀린 부분 목록을 `narration_feedback`에 담아 narrate(엔딩이면 game_end)를 한 번 더 실행하고, 로그에 **🔁 서술 수정 1회**를 남깁니다.
+3. 다시 써도 틀리면 `describe_result()`가 Tool 결과로 만든 요약 문장(📋)으로 서술을 대체합니다. 엔딩 배너는 그대로 붙습니다.
+
+**한계**: 숫자(아라비아 숫자)만 검사합니다. "세 번"처럼 한글로 쓴 수나, 숫자가 아닌 사실(예: 명중을 빗나감으로 서술)은 잡지 못합니다. 또 틀린 숫자가 우연히 다른 Tool 결과에 있으면, 항목 불일치 패턴에 걸리지 않는 한 통과합니다.
+
+## 8. 데이터 저장 (SQLite)
 
 | 테이블 | 내용 |
 |---|---|
