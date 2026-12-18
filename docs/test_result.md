@@ -17,16 +17,17 @@
 ## 요약
 
 ```
-============================= 73 passed in 2.56s ==============================
+============================= 85 passed in 2.95s ==============================
 ```
 
 | 파일 | 대상 | 테스트 수 | 결과 |
 |---|---|---|---|
 | `tests/test_tools.py` | Tool 9종 정상/예외 동작 | 21 | ✅ 전부 통과 |
 | `tests/test_agent.py` | check_state 판정, 의도 분류, LLM 오류 처리, 그래프 흐름(가짜 LLM), 직업 선택 | 36 | ✅ 전부 통과 |
-| `tests/test_app.py` | 가짜 LLM 모드, Streamlit 화면 흐름(AppTest) | 6 | ✅ 전부 통과 |
+| `tests/test_app.py` | 가짜 LLM 모드, Streamlit 화면 흐름(AppTest), 주사위 패널 | 7 | ✅ 전부 통과 |
+| `tests/test_dice.py` | 주사위 패널 함수: 명중/빗나감, 반격, 대성공/대실패, 함정·판정·아이템, 주사위 없는 턴 | 11 | ✅ 전부 통과 |
 | `tests/test_verify.py` | 서술 숫자 검증 규칙, 틀린 서술 다시 쓰기·요약 대체 (가짜 LLM) | 10 | ✅ 전부 통과 |
-| **합계** | | **73** | **✅ 73 passed** |
+| **합계** | | **85** | **✅ 85 passed** |
 
 ## 필수 테스트 6건
 
@@ -88,6 +89,10 @@
 | `test_wrong_narration_retried_once` | 가짜 LLM이 "9 피해"(실제 8)라고 쓰면 오류를 전달해 1회 다시 쓰고, 고친 서술만 남음 |
 | `test_wrong_twice_falls_back_to_summary` | 다시 써도 틀리면 Tool 결과 요약(📋)으로 대체 |
 | `test_fallback_keeps_ending_banner` | 엔딩 서술이 요약으로 대체돼도 게임 오버 배너 유지 |
+| `test_attack_miss_with_counterattack`, `test_multiple_rolls_in_order` | 한 턴의 여러 굴림(함정 → 공격 → 반격)을 순서대로 추출 |
+| `test_natural_20_and_1` | 자연 20 "⭐ 대성공", 자연 1 "💥 대실패" 표시 |
+| `test_no_dice_this_turn` | 주사위 없는 턴·실패한 Tool은 굴림 없음 |
+| `test_dice_panel_and_history` | Streamlit: 주사위 카드와 최근 기록 표시, 새 게임 시 기록 초기화 |
 
 ## 수동 확인
 

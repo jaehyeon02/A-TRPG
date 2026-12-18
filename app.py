@@ -1,4 +1,4 @@
-"""Streamlit UI: 캐릭터 생성 → 채팅으로 플레이, 사이드바 캐릭터 시트, Agent 실행 로그.
+"""Streamlit UI: 캐릭터 생성 → 채팅으로 플레이, 주사위 패널, 사이드바 캐릭터 시트, Agent 실행 로그.
 
 실행: python -m streamlit run app.py
 """
@@ -11,6 +11,7 @@ from langchain_core.messages import AIMessage, HumanMessage
 import agent
 import config
 import db
+import dice
 
 PHASE_LABELS = {
     "exploration": "🧭 탐험",
@@ -31,7 +32,7 @@ def load_llm():
 def reset_game() -> None:
     """DB와 화면 상태를 모두 초기화한다 ('새 게임' 버튼)."""
     db.init_db(reset=True)
-    for key in ["game", "error"]:
+    for key in ["game", "error", "dice_history"]:
         st.session_state.pop(key, None)
 
 
@@ -70,6 +71,7 @@ def show_start_screen() -> None:
             st.error(str(e))
             return
         st.session_state.game = agent.start_game(name, class_id)
+        st.session_state.dice_history = []
         st.rerun()
 
 
@@ -165,6 +167,61 @@ def show_logs(state: dict) -> None:
                     st.caption(f"❗ {problem}")
 
 
+DICE_HISTORY_SIZE = 10  # 패널 아래에 보여줄 최근 주사위 기록 수
+
+
+def show_roll_card(roll: dict) -> None:
+    """굴림 하나를 카드로 그린다: 제목, 큰 숫자, 계산식, 성공/실패 색, 대성공/대실패, 피해."""
+    with st.container(border=True):
+        st.markdown(f"**{roll['title']}**")
+        if roll["d20"] is not None:
+            st.metric("d20", roll["d20"])
+        else:
+            st.metric(roll["expression"], roll["total"])
+        if roll["d20"] is not None or roll["damage"] is None:
+            st.markdown(f"`{dice.format_calc(roll)}`")  # 아이템은 아래 회복/피해 줄과 같아서 생략
+
+        if roll["good"] is not None:
+            color, mark = ("green", "✅") if roll["good"] else ("red", "❌")
+            st.markdown(f":{color}[**{mark} {roll['result_text']}**]")
+        if roll["crit"]:
+            st.badge(roll["crit"], color="orange" if roll["d20"] == 20 else "red")
+        if roll["damage"]:
+            icon = "💚" if roll["damage"]["label"] == "회복" else "🩸"
+            st.markdown(f"{icon} {dice.format_damage(roll['damage'])}")
+
+
+def show_dice_panel(state: dict) -> None:
+    """오른쪽 '🎲 주사위' 패널: 이번 턴 굴림 전부 + 최근 기록 10개."""
+    st.subheader("🎲 주사위")
+    rolls = dice.extract_rolls(state["tool_logs"])
+    if not rolls:
+        st.info(dice.NO_ROLL_MESSAGE)
+    for roll in rolls:
+        show_roll_card(roll)
+
+    history = st.session_state.get("dice_history", [])
+    st.markdown("**📜 최근 주사위 기록**")
+    if not history:
+        st.caption("아직 기록이 없습니다.")
+    for entry in reversed(history[-DICE_HISTORY_SIZE:]):  # 최신이 위로
+        if entry["good"] is None:
+            result = ""
+        else:
+            color = "green" if entry["good"] else "red"
+            result = f" · :{color}[{entry['result_text']}]"
+        crit = f" {entry['crit']}" if entry["crit"] else ""
+        st.caption(f"T{entry['turn']} · {entry['title']} · {entry['summary']}{result}{crit}")
+
+
+def record_dice_history(state: dict) -> None:
+    """이번 턴 굴림을 최근 기록에 추가한다 (턴 번호 = 지금까지 플레이어 입력 수)."""
+    turn = sum(isinstance(m, HumanMessage) for m in state["messages"])
+    history = st.session_state.setdefault("dice_history", [])
+    history.extend(dice.history_entry(roll, turn) for roll in dice.extract_rolls(state["tool_logs"]))
+    del history[:-DICE_HISTORY_SIZE]  # 오래된 기록은 버림
+
+
 def handle_input(state: dict, user_input: str) -> None:
     """플레이어 입력을 Agent에 넘기고, 단계별 진행 상황을 실시간으로 보여준다."""
     with st.chat_message("user"):
@@ -174,6 +231,7 @@ def handle_input(state: dict, user_input: str) -> None:
         graph = agent.build_graph(load_llm(), progress=status.write)
         try:
             st.session_state.game = agent.run_turn(graph, state, user_input)
+            record_dice_history(st.session_state.game)
             status.update(label="✅ 완료", state="complete", expanded=False)
         except agent.LLMError as e:
             st.session_state.game = agent.sync_from_db(state)
@@ -183,7 +241,7 @@ def handle_input(state: dict, user_input: str) -> None:
 
 
 def show_game_screen() -> None:
-    """채팅 + 사이드바 + 실행 로그로 이루어진 게임 화면."""
+    """왼쪽 채팅 + 오른쪽 주사위 패널 + 사이드바 + 실행 로그로 이루어진 게임 화면."""
     state = st.session_state.game
     show_sidebar(state)
 
@@ -191,24 +249,30 @@ def show_game_screen() -> None:
     st.title("🎲 버려진 광산")
     st.caption(f"{PHASE_LABELS.get(state['phase'], state['phase'])} · 📍 {room['name']}")
 
-    show_chat(state)
+    # 화면이 좁으면 Streamlit이 두 열을 위아래로 쌓는다 (채팅 → 주사위 순)
+    chat_col, dice_col = st.columns([3, 2], gap="large")
 
-    if "error" in st.session_state:
-        st.error(f"⚠️ {st.session_state.pop('error')}")
+    with dice_col:
+        show_dice_panel(state)
 
     finished = state["phase"] in agent.TERMINAL_PHASES
-    if finished:
-        if state["phase"] == "victory":
-            st.success("🏆 모험 성공! 사이드바의 '새 게임'으로 다시 도전할 수 있습니다.")
-        else:
-            st.error("모험이 끝났습니다. 사이드바의 '새 게임'으로 다시 도전하세요.")
+    with chat_col:
+        show_chat(state)
+        if "error" in st.session_state:
+            st.error(f"⚠️ {st.session_state.pop('error')}")
+        if finished:
+            if state["phase"] == "victory":
+                st.success("🏆 모험 성공! 사이드바의 '새 게임'으로 다시 도전할 수 있습니다.")
+            else:
+                st.error("모험이 끝났습니다. 사이드바의 '새 게임'으로 다시 도전하세요.")
 
-    # chat_input은 어디서 호출해도 화면 맨 아래에 고정된다
+    # chat_input은 열(column) 밖에서 호출해야 화면 맨 아래에 고정된다
     user_input = st.chat_input(
         "행동을 입력하세요 (예: 주변을 둘러본다, 갈림길로 간다)", disabled=finished
     )
     if user_input:
-        handle_input(state, user_input)  # 처리 후 st.rerun()으로 화면 전체를 다시 그림
+        with chat_col:
+            handle_input(state, user_input)  # 처리 후 st.rerun()으로 화면 전체를 다시 그림
     show_logs(state)
 
 

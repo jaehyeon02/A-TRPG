@@ -41,9 +41,10 @@ flowchart LR
 
 | 파일 | 역할 |
 |---|---|
-| `app.py` | Streamlit 화면: 시작 화면, 채팅, 캐릭터 시트, 실행 로그 |
+| `app.py` | Streamlit 화면: 시작 화면, 채팅, 주사위 패널, 캐릭터 시트, 실행 로그 |
 | `agent.py` | LangGraph 그래프, 상태 판정(`evaluate_state`), LLM 오류 처리, 콘솔 플레이 |
 | `verify.py` | 서술 속 숫자를 Tool 결과와 비교하는 검증 규칙, Tool 결과 요약 문장 |
+| `dice.py` | 주사위 패널용 순수 함수: tool_logs에서 굴림(d20 판정, 피해, 대성공/대실패)을 뽑아 표시 문자열로 변환 |
 | `tools.py` | GM이 호출하는 Tool 9종. 모든 랜덤 값 생성, 결과는 항상 dict |
 | `db.py` | SQLite 테이블 생성과 CRUD, JSON 로드 |
 | `config.py` | `.env` 로드, 경로·게임 상수, `get_llm()`, `get_text()` |

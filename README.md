@@ -27,8 +27,9 @@
 - **SQLite 저장**: 캐릭터, 인벤토리, 몬스터 HP, 방 상태, 게임 단계
 - **가짜 LLM 모드**: `USE_FAKE_LLM=true`면 Gemini 없이 실제 Tool 흐름과 화면을 확인할 수 있음
 - **LLM 사용량 절약**: 의도 분류는 키워드 규칙을 먼저 쓰고, 애매할 때만 LLM을 사용
+- **주사위 패널**: 이번 턴의 모든 굴림(공격·반격·함정·판정·아이템)을 d20 큰 숫자, 계산식, 성공/실패 색, 대성공/대실패, 피해 주사위로 표시하고 최근 기록 10개 유지
 - **서술 검증**: GM 서술 속 숫자(d20, 피해, HP)를 Tool 결과와 Python 코드로 비교해서, 틀리면 1번 다시 쓰고 또 틀리면 Tool 결과 요약으로 대체
-- **pytest 73건**: 정상/예외 상황, 가짜 LLM으로 Agent 흐름·서술 검증, Streamlit 화면 흐름 ([결과](docs/test_result.md))
+- **pytest 85건**: 정상/예외 상황, 가짜 LLM으로 Agent 흐름·서술 검증, 주사위 패널, Streamlit 화면 흐름 ([결과](docs/test_result.md))
 
 ## 기술 스택
 
@@ -96,7 +97,7 @@ python -m streamlit run app.py
 
 1. 캐릭터 이름을 입력하고 직업(전사/도적/마법사)을 고른 뒤 **모험 시작**
 2. 아래 입력창에 행동을 자유롭게 입력 (예: `주변을 둘러본다`, `횃불을 주워`, `갈림길로 간다`, `박쥐를 공격한다`)
-3. 입력하면 단계별 진행 상황(의도 분류 → Tool 실행 → 서술)이 실시간으로 표시됩니다.
+3. 입력하면 단계별 진행 상황(의도 분류 → Tool 실행 → 서술)이 실시간으로 표시되고, 오른쪽 **🎲 주사위** 패널에 이번 턴 굴림과 최근 기록이 나옵니다.
 4. 하단 **🎲 Agent 실행 로그**에서 이번 턴의 의도 분류, Tool 이름·입력값·결과, LLM 호출 횟수, 서술 검증 결과(✅ 통과 / 🔁 수정 1회)를 확인
 5. 사이드바 **🔄 새 게임**으로 DB와 상태 초기화
 
@@ -155,6 +156,7 @@ A-TRPG/
 ├── db.py                # SQLite 초기화 및 CRUD
 ├── config.py            # .env 로드, 경로·게임 상수, LLM 생성
 ├── verify.py            # 서술 숫자 검증, Tool 결과 요약 문장
+├── dice.py              # 주사위 패널용 굴림 추출·표시 (순수 함수)
 ├── fake_llm.py          # 가짜 LLM (USE_FAKE_LLM=true)
 ├── prompts/
 │   ├── system_prompt.txt    # gm_agent: GM 역할, Tool 사용 규칙
@@ -171,6 +173,7 @@ A-TRPG/
 │   ├── test_tools.py
 │   ├── test_agent.py
 │   ├── test_app.py
+│   ├── test_dice.py
 │   └── test_verify.py
 ├── docs/
 │   ├── architecture.md      # Mermaid 구성도

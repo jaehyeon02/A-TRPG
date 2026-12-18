@@ -233,7 +233,8 @@ def use_item(item_name: str) -> dict:
         dice = roll(item["effect"])
         new_hp = min(char["max_hp"], char["hp"] + dice["total"])
         db.set_hp(new_hp)
-        result.update(roll=dice["rolls"], healed=new_hp - char["hp"],
+        result.update(effect=item["effect"], roll=dice["rolls"], roll_bonus=dice["modifier"],
+                      roll_total=dice["total"], healed=new_hp - char["hp"],
                       hp_before=char["hp"], hp_after=new_hp)
 
     elif item["type"] == "damage":
@@ -243,7 +244,8 @@ def use_item(item_name: str) -> dict:
         dice = roll(item["effect"])
         new_hp = max(0, monster["hp"] - dice["total"])
         db.set_monster_hp(room_id, new_hp)
-        result.update(target=monster["name"], roll=dice["rolls"], damage=dice["total"],
+        result.update(target=monster["name"], effect=item["effect"], roll=dice["rolls"],
+                      roll_bonus=dice["modifier"], damage=dice["total"],
                       monster_hp=new_hp, monster_defeated=new_hp == 0)
 
     elif item["type"] == "escape":
@@ -316,6 +318,8 @@ def move_to_room(room_id: str) -> dict:
         if not passed:
             dice = roll(trap["damage"])
             trap_result.update(damage_player(dice["total"]))
+            trap_result.update(damage_dice=trap["damage"], damage_roll=dice["rolls"],
+                               damage_bonus=dice["modifier"])
         result["trap"] = trap_result
 
     monster = in_combat_with(target)
@@ -372,6 +376,8 @@ def attack(target: str) -> dict:
         if m_hit:
             dice = roll(monster["damage"])
             counter.update(damage_player(dice["total"]))
+            counter.update(damage_dice=monster["damage"], damage_roll=dice["rolls"],
+                           damage_bonus=dice["modifier"])
         result["counterattack"] = counter
     return result
 

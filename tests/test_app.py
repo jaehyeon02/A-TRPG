@@ -123,3 +123,28 @@ def test_new_game_resets(app):
     assert "game" not in app.session_state
     assert db.get_character() is None
     assert len(app.text_input) == 1
+
+
+# ── 주사위 패널 ───────────────────────────────────────
+
+def test_dice_panel_and_history(app):
+    """주사위 패널: 처음엔 '굴리지 않았어요', 공격하면 카드와 최근 기록이 생기고, 새 게임이면 기록 초기화."""
+    import dice
+
+    start(app, class_id="warrior")
+    assert any(i.value == dice.NO_ROLL_MESSAGE for i in app.info)
+
+    app.chat_input[0].set_value("갈림길로 간다").run()     # 함정 없는 방, 주사위 없음
+    assert any(i.value == dice.NO_ROLL_MESSAGE for i in app.info)
+
+    app.chat_input[0].set_value("박쥐를 공격한다").run()   # 가짜 LLM도 진짜 attack Tool 호출
+    assert not app.exception
+    assert any(m.value == "**⚔️ 공격: 동굴 박쥐 떼**" for m in app.markdown)
+    assert any(m.label == "d20" for m in app.metric)
+    history = app.session_state.dice_history
+    assert history and history[0]["turn"] == 2 and history[0]["title"].startswith("⚔️")
+    assert any(c.value.startswith("T2 · ⚔️ 공격") for c in app.caption)
+
+    next(b for b in app.sidebar.button if "새 게임" in b.label).click()
+    app.run()
+    assert "dice_history" not in app.session_state
